@@ -1,0 +1,1838 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>БыстраяОтправка — QuickSend</title>
+<style>
+  :root {
+    --bg: #18191b;
+    --surface: #212225;
+    --surface-hover: #292b2f;
+    --input-bg: #141517;
+    --border: #303237;
+    --border-strong: #43464d;
+    --text: #eceef0;
+    --text-sec: #9a9da5;
+    --text-muted: #6c6f78;
+    --accent-bg: #e8e9ec;
+    --accent-bg-hover: #ffffff;
+    --accent-fg: #151618;
+    --pill-bg: #2b2d32;
+    --pill-fg: #b8bbc3;
+    --ok-bg: rgba(110, 178, 134, 0.14);
+    --ok-fg: #8fd1a6;
+    --ok-dot: #73be8e;
+    --warn-bg: rgba(212, 165, 92, 0.14);
+    --warn-fg: #e2be82;
+    --err-bg: rgba(214, 114, 108, 0.15);
+    --err-fg: #eb9d98;
+    --err-border: rgba(214, 114, 108, 0.45);
+    --shadow: 0 8px 28px rgba(0, 0, 0, 0.38);
+    --radius: 10px;
+    --radius-sm: 7px;
+  }
+
+  [data-theme="light"] {
+    --bg: #f2f2f4;
+    --surface: #ffffff;
+    --surface-hover: #eaeaee;
+    --input-bg: #f7f7f9;
+    --border: #dcdde2;
+    --border-strong: #c2c4cc;
+    --text: #1b1c1f;
+    --text-sec: #63666f;
+    --text-muted: #8c9099;
+    --accent-bg: #25262a;
+    --accent-bg-hover: #141518;
+    --accent-fg: #ffffff;
+    --pill-bg: #ececef;
+    --pill-fg: #545760;
+    --ok-bg: rgba(45, 138, 82, 0.10);
+    --ok-fg: #256f42;
+    --ok-dot: #38985d;
+    --warn-bg: rgba(168, 118, 34, 0.11);
+    --warn-fg: #8a5f18;
+    --err-bg: rgba(196, 68, 62, 0.10);
+    --err-fg: #a8332e;
+    --err-border: rgba(196, 68, 62, 0.35);
+    --shadow: 0 8px 24px rgba(0, 0, 0, 0.10);
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    font-size: 13.5px;
+    line-height: 1.4;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  input, textarea, select, button {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+  }
+
+  /* Header / Tabs */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+
+  .tabs {
+    display: flex;
+    gap: 3px;
+    background: var(--input-bg);
+    padding: 3px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    flex: 1;
+  }
+
+  .tab-btn {
+    flex: 1;
+    border: none;
+    background: transparent;
+    color: var(--text-sec);
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.14s, color 0.14s;
+  }
+
+  .tab-btn:hover {
+    color: var(--text);
+  }
+
+  .tab-btn.active {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.18);
+  }
+
+  .icon-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--input-bg);
+    color: var(--text-sec);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.14s, color 0.14s, border-color 0.14s;
+  }
+  .icon-btn:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+    border-color: var(--border-strong);
+  }
+
+  /* Main scrollable view */
+  .view {
+    display: none;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .view.active {
+    display: flex;
+  }
+
+  .scroll-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .scroll-body::-webkit-scrollbar {
+    width: 6px;
+  }
+  .scroll-body::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .scroll-body::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 99px;
+  }
+
+  /* Target bar */
+  .target-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 11px;
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-size: 12.5px;
+  }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    flex-shrink: 0;
+  }
+  .dot.ready {
+    background: var(--ok-dot);
+  }
+
+  .target-label {
+    color: var(--text-sec);
+    flex-shrink: 0;
+  }
+  .target-value {
+    color: var(--text);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+  }
+
+  /* Code box */
+  .code-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    transition: border-color 0.15s;
+  }
+  .code-card.error {
+    border-color: var(--err-border);
+    background: var(--err-bg);
+  }
+
+  .code-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+    font-size: 12px;
+  }
+  .code-head label {
+    color: var(--text-sec);
+    font-weight: 500;
+  }
+  .code-hint {
+    color: var(--text-muted);
+    font-size: 11.5px;
+  }
+
+  .input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .text-input, .textarea, .select-input {
+    width: 100%;
+    background: var(--input-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    color: var(--text);
+    outline: none;
+    transition: border-color 0.14s;
+    user-select: text;
+  }
+  .text-input:focus, .textarea:focus, .select-input:focus {
+    border-color: var(--border-strong);
+  }
+  .text-input.has-clear {
+    padding-right: 30px;
+  }
+
+  .clear-btn {
+    position: absolute;
+    right: 6px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+  }
+  .clear-btn.visible {
+    display: flex;
+  }
+  .clear-btn:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+
+  /* Quick select row */
+  .list-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 2px;
+    font-size: 12px;
+    color: var(--text-sec);
+  }
+
+  .link-group {
+    display: flex;
+    gap: 10px;
+  }
+  .link-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-sec);
+    cursor: pointer;
+    font-size: 12px;
+    padding: 2px 0;
+  }
+  .link-btn:hover {
+    color: var(--text);
+    text-decoration: underline;
+  }
+
+  /* Template items (Send view) */
+  .tpl-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .tpl-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 11px;
+    border-radius: var(--radius);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .tpl-row:hover {
+    background: var(--surface-hover);
+  }
+  .tpl-row.checked {
+    border-color: var(--border-strong);
+  }
+
+  .chk {
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    border: 1.5px solid var(--border-strong);
+    background: var(--input-bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .tpl-row.checked .chk,
+  .chk.checked {
+    background: var(--accent-bg);
+    border-color: var(--accent-bg);
+    color: var(--accent-fg);
+  }
+  .chk svg {
+    width: 12px;
+    height: 12px;
+    opacity: 0;
+  }
+  .tpl-row.checked .chk svg,
+  .chk.checked svg {
+    opacity: 1;
+  }
+
+  .thumb {
+    width: 36px;
+    height: 36px;
+    border-radius: 6px;
+    background: var(--input-bg);
+    border: 1px solid var(--border);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--text-muted);
+    font-size: 15px;
+  }
+  .thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .tpl-info {
+    flex: 1;
+    min-width: 0;
+  }
+  .tpl-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .tpl-title {
+    font-weight: 500;
+    font-size: 13px;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tpl-preview {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-top: 2px;
+  }
+
+  .badge {
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 99px;
+    background: var(--pill-bg);
+    color: var(--pill-fg);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .badge.req {
+    background: var(--warn-bg);
+    color: var(--warn-fg);
+  }
+
+  /* Banner */
+  .banner {
+    padding: 9px 11px;
+    border-radius: var(--radius-sm);
+    font-size: 12.5px;
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .banner.visible { display: flex; }
+  .banner.ok { background: var(--ok-bg); color: var(--ok-fg); }
+  .banner.err { background: var(--err-bg); color: var(--err-fg); border: 1px solid var(--err-border); }
+  .banner.info { background: var(--pill-bg); color: var(--text); }
+
+  /* Footer */
+  .footer {
+    padding: 11px 14px 13px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    flex-shrink: 0;
+  }
+
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--input-bg);
+    color: var(--text);
+    border-radius: var(--radius-sm);
+    padding: 8px 12px;
+    font-weight: 500;
+    font-size: 13px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: background 0.14s, border-color 0.14s, opacity 0.14s;
+  }
+  .btn:hover:not(:disabled) {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .btn-primary {
+    background: var(--accent-bg);
+    color: var(--accent-fg);
+    border-color: transparent;
+    font-weight: 600;
+    padding: 10px 14px;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--accent-bg-hover);
+    border-color: transparent;
+  }
+
+  .btn-danger {
+    background: var(--err-bg);
+    color: var(--err-fg);
+    border-color: var(--err-border);
+  }
+
+  .btn-sm {
+    padding: 5px 9px;
+    font-size: 12px;
+  }
+
+  .footer-hint {
+    text-align: center;
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+
+  .progress-wrap {
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .progress-wrap.active {
+    display: flex;
+  }
+  .progress-bar-bg {
+    height: 5px;
+    border-radius: 99px;
+    background: var(--input-bg);
+    overflow: hidden;
+  }
+  .progress-bar-fill {
+    height: 100%;
+    background: var(--accent-bg);
+    width: 0%;
+    transition: width 0.2s;
+  }
+  .progress-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--text-sec);
+  }
+
+  /* Manage Templates view */
+  .manage-bar {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .manage-bar .btn-primary {
+    padding: 7px 12px;
+    font-size: 12.5px;
+    flex: 1;
+  }
+
+  .manage-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .manage-card-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .manage-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+  }
+  .manage-btns {
+    display: flex;
+    gap: 4px;
+  }
+
+  /* Editor modal overlay */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.56);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    z-index: 50;
+  }
+  .modal-backdrop.open {
+    display: flex;
+  }
+  .modal {
+    width: 100%;
+    max-width: 440px;
+    max-height: 92vh;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .modal-head {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .modal-body {
+    padding: 12px 14px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .modal-foot {
+    padding: 10px 14px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .field-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .field label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-sec);
+  }
+  .field-hint {
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.35;
+  }
+  .textarea {
+    min-height: 105px;
+    resize: vertical;
+    line-height: 1.45;
+  }
+
+  .dropzone {
+    border: 1.5px dashed var(--border-strong);
+    border-radius: var(--radius-sm);
+    padding: 14px 10px;
+    text-align: center;
+    color: var(--text-sec);
+    font-size: 12px;
+    cursor: pointer;
+    background: var(--input-bg);
+    transition: border-color 0.14s, background 0.14s;
+  }
+  .dropzone:hover, .dropzone.dragover {
+    border-color: var(--accent-bg);
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+
+  .files-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .file-chip {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    background: var(--input-bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 5px 8px;
+    max-width: 100%;
+    font-size: 12px;
+  }
+  .file-chip img {
+    width: 34px;
+    height: 34px;
+    border-radius: 4px;
+    object-fit: cover;
+  }
+  .file-chip-name {
+    max-width: 145px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .file-del {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 15px;
+    padding: 0 3px;
+    line-height: 1;
+  }
+  .file-del:hover {
+    color: var(--err-fg);
+  }
+
+  /* Settings */
+  .settings-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 11px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .settings-title {
+    font-size: 11.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+  }
+
+  .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .setting-info {
+    flex: 1;
+  }
+  .setting-name {
+    font-size: 13px;
+    color: var(--text);
+  }
+  .setting-desc {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    margin-top: 1px;
+  }
+
+  /* Switch */
+  .switch {
+    position: relative;
+    width: 38px;
+    height: 22px;
+    flex-shrink: 0;
+  }
+  .switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+  }
+  .slider {
+    position: absolute;
+    inset: 0;
+    background: var(--input-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 99px;
+    cursor: pointer;
+    transition: background 0.16s, border-color 0.16s;
+  }
+  .slider::before {
+    content: "";
+    position: absolute;
+    height: 16px;
+    width: 16px;
+    left: 2px;
+    top: 2px;
+    background: var(--text-sec);
+    border-radius: 50%;
+    transition: transform 0.16s, background 0.16s;
+  }
+  .switch input:checked + .slider {
+    background: var(--accent-bg);
+    border-color: var(--accent-bg);
+  }
+  .switch input:checked + .slider::before {
+    transform: translateX(16px);
+    background: var(--accent-fg);
+  }
+
+  .seg {
+    display: flex;
+    background: var(--input-bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .seg button {
+    border: none;
+    background: transparent;
+    color: var(--text-sec);
+    padding: 5px 10px;
+    border-radius: 5px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .seg button.active {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.18);
+  }
+
+  .empty-state {
+    text-align: center;
+    padding: 36px 16px;
+    color: var(--text-muted);
+    font-size: 13px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .check-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--text);
+  }
+
+  .version-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--text-sec);
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Top navigation -->
+  <div class="topbar">
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="send">Отправка</button>
+      <button class="tab-btn" data-tab="templates">Шаблоны</button>
+      <button class="tab-btn" data-tab="settings">Настройки</button>
+    </div>
+    <button class="icon-btn" id="themeToggleBtn" title="Переключить тему">☾</button>
+  </div>
+
+  <!-- TAB 1: SEND -->
+  <div class="view active" id="view-send">
+    <div class="scroll-body">
+      <div class="target-bar" title="Окно, в которое пойдут сообщения">
+        <span class="dot" id="targetDot"></span>
+        <span class="target-label">Куда:</span>
+        <span class="target-value" id="targetValue">Откройте чат и нажмите Alt+Q</span>
+      </div>
+
+      <div class="code-card" id="codeCard">
+        <div class="code-head">
+          <label for="codeInput" id="codeLabelEl">Код</label>
+          <span class="code-hint" id="codeHintEl">Подставляется в {КОД}</span>
+        </div>
+        <div class="input-wrap">
+          <input type="text" id="codeInput" class="text-input has-clear" placeholder="Например: 123456 или «Код партнёра: 123456»" autocomplete="off">
+          <button class="clear-btn" id="clearCodeBtn" title="Очистить">×</button>
+        </div>
+      </div>
+
+      <div class="banner" id="sendBanner"></div>
+
+      <div class="list-toolbar">
+        <div class="link-group">
+          <button class="link-btn" id="selDefaultBtn">Базовые</button>
+          <button class="link-btn" id="selAllBtn">Все</button>
+          <button class="link-btn" id="selNoneBtn">Снять</button>
+        </div>
+        <span id="selCounter">Выбрано: 0</span>
+      </div>
+
+      <div class="tpl-list" id="sendList"></div>
+    </div>
+
+    <div class="footer">
+      <div class="progress-wrap" id="progressWrap">
+        <div class="progress-row">
+          <span id="progressText">Отправка...</span>
+          <button class="btn btn-sm btn-danger" id="cancelSendBtn">Стоп (Esc)</button>
+        </div>
+        <div class="progress-bar-bg">
+          <div class="progress-bar-fill" id="progressFill"></div>
+        </div>
+      </div>
+      <button class="btn btn-primary" id="sendBtn">Отправить</button>
+      <div class="footer-hint" id="footerHint">Кликните в поле ввода чата → нажмите Alt+Q → Отправить (Ctrl+Enter)</div>
+    </div>
+  </div>
+
+  <!-- TAB 2: TEMPLATES -->
+  <div class="view" id="view-templates">
+    <div class="scroll-body">
+      <div class="manage-bar">
+        <button class="btn btn-primary" id="newTplBtn">+ Новый шаблон</button>
+        <button class="btn btn-sm" id="exportZipBtn" title="Сохранить все шаблоны в один ZIP-файл для передачи коллегам">Экспорт .zip</button>
+        <button class="btn btn-sm" id="importZipBtn" title="Загрузить шаблоны из ZIP-архива">Импорт .zip</button>
+        <button class="btn btn-sm" id="openFolderBtn" title="Открыть папку с файлами шаблонов">Папка</button>
+      </div>
+      <div class="banner" id="manageBanner"></div>
+      <div class="tpl-list" id="manageList"></div>
+    </div>
+  </div>
+
+  <!-- TAB 3: SETTINGS -->
+  <div class="view" id="view-settings">
+    <div class="scroll-body">
+      <div class="settings-card">
+        <div class="settings-title">Управление</div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-name">Горячая клавиша вызова</div>
+            <div class="setting-desc">Открывает окно поверх чата</div>
+          </div>
+          <select id="setHotkey" class="select-input" style="width: 148px;">
+            <option value="Alt+Q">Alt + Q</option>
+            <option value="Alt+S">Alt + S</option>
+            <option value="Alt+W">Alt + W</option>
+            <option value="Ctrl+Shift+Q">Ctrl + Shift + Q</option>
+            <option value="Ctrl+Shift+Space">Ctrl + Shift + Пробел</option>
+            <option value="F8">F8</option>
+            <option value="F9">F9</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-name">Скорость отправки</div>
+            <div class="setting-desc">Если картинки не успевают прикрепиться — выберите «Надёжно»</div>
+          </div>
+          <div class="seg" id="setSpeedSeg">
+            <button data-val="fast">Быстро</button>
+            <button data-val="standard">Стандарт</button>
+            <button data-val="safe">Надёжно</button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-name">Клавиша отправки в чате</div>
+            <div class="setting-desc">Как отправляется сообщение в вашем мессенджере</div>
+          </div>
+          <div class="seg" id="setSendKeySeg">
+            <button data-val="enter">Enter</button>
+            <button data-val="ctrl_enter">Ctrl+Enter</button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-name">Название поля кода</div>
+            <div class="setting-desc">Например: «Код партнёра», «Промокод» или «Код»</div>
+          </div>
+          <input type="text" id="setCodeLabel" class="text-input" style="width: 148px;" maxlength="32">
+        </div>
+      </div>
+
+      <div class="settings-card">
+        <div class="settings-title">Поведение</div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-name">Поверх других окон</div>
+            <div class="setting-desc">Окно не прячется за мессенджером</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="setAlwaysOnTop"><span class="slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-name">Очищать код после отправки</div>
+            <div class="setting-desc">Защита от случайной отправки старого кода</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="setClearCode"><span class="slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-name">Автозапуск с Windows</div>
+            <div class="setting-desc">Запускать тихо в трее при включении ПК</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="setAutostart"><span class="slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-name">Вставлять файлы по одному</div>
+            <div class="setting-desc">Включите, если в браузере крепится только первое фото</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="setPasteOne"><span class="slider"></span></label>
+        </div>
+      </div>
+
+      <div class="settings-card">
+        <div class="settings-title">Оформление и программа</div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-name">Тема (нейтральная серая)</div>
+          </div>
+          <div class="seg" id="setThemeSeg">
+            <button data-val="dark">Тёмная</button>
+            <button data-val="light">Светлая</button>
+          </div>
+        </div>
+        <div class="version-row">
+          <span id="versionLabel">QuickSend v1.0.0 · работает офлайн</span>
+          <button class="btn btn-sm" id="checkUpdateBtn">Обновления</button>
+        </div>
+        <div class="banner" id="updateBanner"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Template Editor Modal -->
+<div class="modal-backdrop" id="editorModal">
+  <div class="modal">
+    <div class="modal-head">
+      <span id="editorTitle">Новый шаблон</span>
+      <button class="icon-btn" id="closeEditorBtn" style="width:28px;height:28px;">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label for="edTitle">Название</label>
+        <input type="text" id="edTitle" class="text-input" placeholder="Например: 1 — Приветствие и инструкция">
+      </div>
+      <div class="field">
+        <div class="field-head">
+          <label for="edText">Текст сообщения / подпись к фото</label>
+          <button type="button" class="btn btn-sm" id="insertCodeBtn">+ Вставить {КОД}</button>
+        </div>
+        <textarea id="edText" class="textarea" placeholder="Введите текст сообщения или подпись к картинке..."></textarea>
+        <div class="field-hint">
+          Подстановка <b>{КОД}</b>: в ссылке (<code>https://site.ru/?id={КОД}</code>) подставятся чистые цифры; на отдельной строке — строка пропустится, если код не введён.
+        </div>
+      </div>
+      <div class="field">
+        <label>Картинки, видео или файлы</label>
+        <div class="dropzone" id="fileDropzone">
+          Перетащите файлы сюда или нажмите, чтобы выбрать
+          <input type="file" id="filePickerInput" multiple style="display:none;">
+        </div>
+        <div class="files-grid" id="edFilesGrid"></div>
+      </div>
+      <label class="check-label">
+        <input type="checkbox" id="edDefault" style="accent-color: var(--accent-bg); width:16px; height:16px;">
+        <span>Отмечать галочкой по умолчанию</span>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="cancelEditorBtn">Отмена</button>
+      <button class="btn btn-primary" id="saveEditorBtn" style="padding:8px 16px;">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<!-- Import ZIP Modal -->
+<div class="modal-backdrop" id="importModal">
+  <div class="modal" style="max-width: 390px;">
+    <div class="modal-head">
+      <span>Импорт шаблонов (.zip)</span>
+      <button class="icon-btn" id="closeImportBtn" style="width:28px;height:28px;">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="field-hint" style="font-size:12.5px; color:var(--text-sec);">
+        Подходит как архив, созданный кнопкой «Экспорт .zip», так и обычная папка с подпапками (в каждой — фото и .txt).
+      </div>
+      <div class="field">
+        <label>Режим импорта</label>
+        <div class="seg" id="importModeSeg" style="width:100%;">
+          <button data-val="merge" class="active" style="flex:1;">Добавить к моим</button>
+          <button data-val="replace" style="flex:1;">Заменить текущие</button>
+        </div>
+      </div>
+      <input type="file" id="importZipFile" accept=".zip" class="text-input">
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="cancelImportBtn">Отмена</button>
+      <button class="btn btn-primary" id="confirmImportBtn" style="padding:8px 16px;">Загрузить</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const TOKEN = "__QS_TOKEN__";
+
+let state = {
+  version: "1.0.0",
+  templates: [],
+  settings: {
+    hotkey: "Alt+Q",
+    speed: "standard",
+    sendKey: "enter",
+    pasteOneByOne: false,
+    clearCodeAfterSend: true,
+    autostart: false,
+    theme: "dark",
+    codeLabel: "Код",
+    alwaysOnTop: true
+  },
+  target: { valid: false, label: "" },
+  sendStatus: { running: false }
+};
+
+let selectedSet = new Set();
+let initializedSelection = false;
+let editingId = null;
+let pendingNewFiles = [];
+let importMode = "merge";
+let lastStatusSeq = -1;
+
+async function api(path, opts = {}) {
+  const headers = Object.assign({ "X-QS-Token": TOKEN }, opts.headers || {});
+  const res = await fetch(path, Object.assign({}, opts, { headers }));
+  const text = await res.text();
+  let data = {};
+  try { data = JSON.parse(text); } catch (_) {}
+  if (!res.ok) {
+    throw new Error(data.error || ("Ошибка " + res.status));
+  }
+  return data;
+}
+
+function fileUrl(url) {
+  return url + (url.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(TOKEN);
+}
+
+function escHtml(s) {
+  return String(s || "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+
+function extractRawCodeJS(code) {
+  const c = (code || "").trim();
+  if (!c) return "";
+  const idx = c.lastIndexOf(":");
+  if (idx >= 0) {
+    const after = c.slice(idx + 1).replace(/\s+/g, "");
+    if (after) return after;
+  }
+  const m = c.match(/(?:код|code)[^0-9A-Za-z]*([0-9A-Za-z_-]+(?:\s+\d+)*)/i);
+  if (m && m[1]) return m[1].replace(/\s+/g, "");
+  return c.replace(/\s+/g, "");
+}
+
+function previewText(text, code) {
+  if (!text) return "";
+  const raw = extractRawCodeJS(code);
+  let out = text.replace(/\r\n/g, "\n");
+  if (code && code.trim()) {
+    out = out.replace(/(https?:\/\/\S*)\{(?:КОД|CODE)\}(\S*)/gi, "$1" + raw + "$2");
+    out = out.replace(/(https?:\/\/\S*start=newpartner_)(?:\{(?:КОД|CODE)\})?(?=\s|$)/gi, "$1" + raw);
+    out = out.replace(/\{(?:КОД|CODE)\}/gi, code.trim());
+  }
+  return out.split("\n").map(l => l.trim()).filter(Boolean).join(" · ");
+}
+
+function showBanner(elId, type, msg, autoHideMs = 0) {
+  const el = document.getElementById(elId);
+  if (!msg) {
+    el.className = "banner";
+    el.innerHTML = "";
+    return;
+  }
+  el.className = "banner visible " + type;
+  el.textContent = msg;
+  if (autoHideMs > 0) {
+    clearTimeout(el._t);
+    el._t = setTimeout(() => { el.className = "banner"; }, autoHideMs);
+  }
+}
+
+function applyTheme(theme) {
+  const t = theme === "light" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", t);
+  document.getElementById("themeToggleBtn").textContent = t === "light" ? "☾" : "☀";
+  setSegValue("setThemeSeg", t);
+}
+
+function setSegValue(segId, val) {
+  document.querySelectorAll("#" + segId + " button").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.val === val);
+  });
+}
+
+function renderTarget() {
+  const dot = document.getElementById("targetDot");
+  const val = document.getElementById("targetValue");
+  if (state.target && state.target.valid) {
+    dot.classList.add("ready");
+    val.textContent = state.target.label || state.target.title || state.target.process;
+  } else {
+    dot.classList.remove("ready");
+    val.textContent = "Откройте чат и нажмите " + (state.settings.hotkey || "Alt+Q");
+  }
+}
+
+function renderSendList() {
+  const container = document.getElementById("sendList");
+  const code = document.getElementById("codeInput").value;
+  document.getElementById("codeLabelEl").textContent = state.settings.codeLabel || "Код";
+  document.getElementById("footerHint").textContent =
+    "Кликните в поле ввода чата → " + (state.settings.hotkey || "Alt+Q") + " → Отправить (Ctrl+Enter)";
+
+  if (!state.templates.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <div>Пока нет шаблонов</div>
+        <button class="btn btn-sm" onclick="switchTab('templates')">Создать первый шаблон</button>
+      </div>`;
+    updateSendButton();
+    return;
+  }
+
+  let anyNeedsCode = false;
+  let html = "";
+  for (const t of state.templates) {
+    const checked = selectedSet.has(t.id);
+    if (checked && t.needsCode) anyNeedsCode = true;
+
+    const firstImg = (t.files || []).find(f => f.kind === "image");
+    const firstVid = (t.files || []).find(f => f.kind === "video");
+    let thumbHtml = "✎";
+    if (firstImg) {
+      thumbHtml = `<img src="${escHtml(fileUrl(firstImg.url))}" alt="">`;
+    } else if (firstVid) {
+      thumbHtml = "▶";
+    } else if (t.files && t.files.length) {
+      thumbHtml = "📎";
+    }
+
+    const prev = previewText(t.text, code) || (t.files && t.files.length ? t.files.map(f => f.name).join(", ") : "Пустой шаблон");
+    const badgeCls = (t.needsCode && checked && !extractRawCodeJS(code)) ? "badge req" : "badge";
+
+    html += `
+      <div class="tpl-row ${checked ? "checked" : ""}" data-id="${escHtml(t.id)}">
+        <div class="chk">
+          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="2.2 6.4 4.8 9 9.8 3.2"/>
+          </svg>
+        </div>
+        <div class="thumb">${thumbHtml}</div>
+        <div class="tpl-info">
+          <div class="tpl-top">
+            <div class="tpl-title">${escHtml(t.title)}</div>
+            <span class="${badgeCls}">${escHtml(t.badge)}</span>
+          </div>
+          <div class="tpl-preview">${escHtml(prev)}</div>
+        </div>
+      </div>`;
+  }
+  container.innerHTML = html;
+
+  container.querySelectorAll(".tpl-row").forEach(row => {
+    row.addEventListener("click", () => {
+      const id = row.dataset.id;
+      if (selectedSet.has(id)) selectedSet.delete(id);
+      else selectedSet.add(id);
+      document.getElementById("codeCard").classList.remove("error");
+      showBanner("sendBanner", "", "");
+      renderSendList();
+    });
+  });
+
+  const hintEl = document.getElementById("codeHintEl");
+  if (anyNeedsCode && !extractRawCodeJS(code)) {
+    hintEl.textContent = "Обязателен для выбранной ссылки";
+  } else {
+    hintEl.textContent = "Подставляется в {КОД}";
+  }
+  updateSendButton();
+}
+
+function updateSendButton() {
+  const count = state.templates.filter(t => selectedSet.has(t.id)).length;
+  document.getElementById("selCounter").textContent = "Выбрано: " + count;
+  const btn = document.getElementById("sendBtn");
+  const running = !!(state.sendStatus && state.sendStatus.running);
+  btn.disabled = count === 0 || running;
+  btn.textContent = count > 0 ? `Отправить (${count})` : "Выберите шаблоны";
+}
+
+function renderManageList() {
+  const container = document.getElementById("manageList");
+  if (!state.templates.length) {
+    container.innerHTML = `<div class="empty-state">Список шаблонов пуст. Нажмите «+ Новый шаблон» или импортируйте .zip.</div>`;
+    return;
+  }
+  let html = "";
+  state.templates.forEach((t, idx) => {
+    const firstImg = (t.files || []).find(f => f.kind === "image");
+    let thumbHtml = (t.files && t.files.length) ? "📎" : "✎";
+    if (firstImg) thumbHtml = `<img src="${escHtml(fileUrl(firstImg.url))}" alt="">`;
+    const prev = previewText(t.text, "") || "Без текста";
+
+    html += `
+      <div class="manage-card">
+        <div class="manage-card-top">
+          <div class="thumb">${thumbHtml}</div>
+          <div class="tpl-info">
+            <div class="tpl-top">
+              <div class="tpl-title">${escHtml(t.title)}</div>
+              <span class="badge">${escHtml(t.badge)}</span>
+            </div>
+            <div class="tpl-preview">${escHtml(prev)}</div>
+          </div>
+        </div>
+        <div class="manage-actions">
+          <div class="manage-btns">
+            <button class="btn btn-sm" data-act="up" data-id="${escHtml(t.id)}" ${idx === 0 ? "disabled" : ""} title="Выше">↑</button>
+            <button class="btn btn-sm" data-act="down" data-id="${escHtml(t.id)}" ${idx === state.templates.length - 1 ? "disabled" : ""} title="Ниже">↓</button>
+            ${t.checkedByDefault ? '<span class="badge" style="align-self:center;margin-left:4px;">базовый</span>' : ''}
+          </div>
+          <div class="manage-btns">
+            <button class="btn btn-sm" data-act="edit" data-id="${escHtml(t.id)}">Изменить</button>
+            <button class="btn btn-sm" data-act="dup" data-id="${escHtml(t.id)}" title="Дублировать">Копия</button>
+            <button class="btn btn-sm btn-danger" data-act="del" data-id="${escHtml(t.id)}" title="Удалить">×</button>
+          </div>
+        </div>
+      </div>`;
+  });
+  container.innerHTML = html;
+
+  container.querySelectorAll("button[data-act]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.id;
+      const act = btn.dataset.act;
+      if (act === "edit") {
+        openEditor(id);
+      } else if (act === "dup") {
+        try {
+          const res = await api(`/api/templates/${id}/duplicate`, { method: "POST" });
+          state.templates = res.templates;
+          renderAll();
+        } catch (e) { showBanner("manageBanner", "err", e.message, 4000); }
+      } else if (act === "del") {
+        const tpl = state.templates.find(x => x.id === id);
+        if (!confirm(`Удалить шаблон «${tpl ? tpl.title : ""}»?`)) return;
+        try {
+          const res = await api(`/api/templates/${id}`, { method: "DELETE" });
+          selectedSet.delete(id);
+          state.templates = res.templates;
+          renderAll();
+        } catch (e) { showBanner("manageBanner", "err", e.message, 4000); }
+      } else if (act === "up" || act === "down") {
+        const ids = state.templates.map(x => x.id);
+        const i = ids.indexOf(id);
+        const j = act === "up" ? i - 1 : i + 1;
+        if (i >= 0 && j >= 0 && j < ids.length) {
+          [ids[i], ids[j]] = [ids[j], ids[i]];
+          try {
+            const res = await api("/api/templates/reorder", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ order: ids })
+            });
+            state.templates = res.templates;
+            renderAll();
+          } catch (e) { showBanner("manageBanner", "err", e.message, 4000); }
+        }
+      }
+    });
+  });
+}
+
+function renderSettings() {
+  const s = state.settings;
+  document.getElementById("setHotkey").value = s.hotkey || "Alt+Q";
+  setSegValue("setSpeedSeg", s.speed || "standard");
+  setSegValue("setSendKeySeg", s.sendKey || "enter");
+  document.getElementById("setCodeLabel").value = s.codeLabel || "Код";
+  document.getElementById("setAlwaysOnTop").checked = !!s.alwaysOnTop;
+  document.getElementById("setClearCode").checked = !!s.clearCodeAfterSend;
+  document.getElementById("setAutostart").checked = !!s.autostart;
+  document.getElementById("setPasteOne").checked = !!s.pasteOneByOne;
+  document.getElementById("versionLabel").textContent = `QuickSend v${state.version} · работает офлайн`;
+  applyTheme(s.theme);
+}
+
+function renderSendStatus() {
+  const st = state.sendStatus || {};
+  const wrap = document.getElementById("progressWrap");
+  if (st.running) {
+    wrap.classList.add("active");
+    const pct = st.total > 0 ? Math.round((st.current / st.total) * 100) : 0;
+    document.getElementById("progressFill").style.width = pct + "%";
+    document.getElementById("progressText").textContent = `Отправка ${st.current} из ${st.total}: ${st.currentTitle || ""}`;
+  } else {
+    wrap.classList.remove("active");
+  }
+
+  if (st.seq !== undefined && st.seq !== lastStatusSeq) {
+    const firstLoad = lastStatusSeq === -1;
+    lastStatusSeq = st.seq;
+    if (!firstLoad && !st.running) {
+      if (st.lastError) {
+        showBanner("sendBanner", "err", st.lastError);
+      } else if (st.lastSuccess && st.lastMessage) {
+        showBanner("sendBanner", "ok", st.lastMessage, 5000);
+        if (state.settings.clearCodeAfterSend) {
+          document.getElementById("codeInput").value = "";
+          document.getElementById("clearCodeBtn").classList.remove("visible");
+          renderSendList();
+        }
+      }
+    }
+  }
+  updateSendButton();
+}
+
+function renderAll() {
+  if (!initializedSelection) {
+    selectedSet = new Set(state.templates.filter(t => t.checkedByDefault).map(t => t.id));
+    initializedSelection = true;
+  } else {
+    const validIds = new Set(state.templates.map(t => t.id));
+    for (const id of Array.from(selectedSet)) {
+      if (!validIds.has(id)) selectedSet.delete(id);
+    }
+  }
+  renderTarget();
+  renderSendList();
+  renderManageList();
+  renderSettings();
+  renderSendStatus();
+}
+
+async function loadState() {
+  try {
+    const data = await api("/api/state");
+    state = data;
+    renderAll();
+  } catch (e) {
+    showBanner("sendBanner", "err", "Ошибка загрузки: " + e.message);
+  }
+}
+
+function switchTab(name) {
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + name));
+}
+
+// Editor modal
+function openEditor(id) {
+  editingId = id || null;
+  pendingNewFiles = [];
+  const tpl = id ? state.templates.find(t => t.id === id) : null;
+  document.getElementById("editorTitle").textContent = tpl ? "Редактировать шаблон" : "Новый шаблон";
+  document.getElementById("edTitle").value = tpl ? tpl.title : "";
+  document.getElementById("edText").value = tpl ? tpl.text : "";
+  document.getElementById("edDefault").checked = tpl ? !!tpl.checkedByDefault : true;
+  renderEditorFiles();
+  document.getElementById("editorModal").classList.add("open");
+  setTimeout(() => document.getElementById("edTitle").focus(), 40);
+}
+
+function closeEditor() {
+  document.getElementById("editorModal").classList.remove("open");
+  editingId = null;
+  pendingNewFiles = [];
+}
+
+function renderEditorFiles() {
+  const grid = document.getElementById("edFilesGrid");
+  const tpl = editingId ? state.templates.find(t => t.id === editingId) : null;
+  const savedFiles = tpl ? (tpl.files || []) : [];
+  let html = "";
+
+  for (const f of savedFiles) {
+    const media = f.kind === "image"
+      ? `<img src="${escHtml(fileUrl(f.url))}" alt="">`
+      : `<span>${f.kind === "video" ? "▶" : "📎"}</span>`;
+    html += `
+      <div class="file-chip">
+        ${media}
+        <span class="file-chip-name" title="${escHtml(f.name)}">${escHtml(f.name)}</span>
+        <button type="button" class="file-del" data-saved="${escHtml(f.name)}" title="Удалить файл">×</button>
+      </div>`;
+  }
+
+  pendingNewFiles.forEach((pf, idx) => {
+    const isImg = pf.type && pf.type.startsWith("image/");
+    const thumb = isImg ? `<img src="${URL.createObjectURL(pf)}" alt="">` : `<span>📎</span>`;
+    html += `
+      <div class="file-chip">
+        ${thumb}
+        <span class="file-chip-name" title="${escHtml(pf.name)}">${escHtml(pf.name)}</span>
+        <button type="button" class="file-del" data-pending="${idx}" title="Убрать">×</button>
+      </div>`;
+  });
+
+  grid.innerHTML = html;
+
+  grid.querySelectorAll("button[data-saved]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      if (!editingId) return;
+      const fn = btn.dataset.saved;
+      try {
+        const res = await api(`/api/templates/${editingId}/files/${encodeURIComponent(fn)}`, { method: "DELETE" });
+        state.templates = res.templates;
+        renderEditorFiles();
+        renderSendList();
+        renderManageList();
+      } catch (e) { alert(e.message); }
+    });
+  });
+
+  grid.querySelectorAll("button[data-pending]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.pending);
+      pendingNewFiles.splice(idx, 1);
+      renderEditorFiles();
+    });
+  });
+}
+
+async function addFilesToEditor(fileList) {
+  const arr = Array.from(fileList || []);
+  if (!arr.length) return;
+  if (editingId) {
+    const fd = new FormData();
+    arr.forEach(f => fd.append("files", f));
+    try {
+      const res = await api(`/api/templates/${editingId}/files`, { method: "POST", body: fd });
+      state.templates = res.templates;
+      renderEditorFiles();
+      renderSendList();
+      renderManageList();
+    } catch (e) { alert(e.message); }
+  } else {
+    pendingNewFiles.push(...arr);
+    renderEditorFiles();
+  }
+}
+
+async function saveEditor() {
+  const title = document.getElementById("edTitle").value.trim() || "Новый шаблон";
+  const text = document.getElementById("edText").value;
+  const checkedByDefault = document.getElementById("edDefault").checked;
+  const isNew = !editingId;
+
+  try {
+    const res = await api("/api/templates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: editingId || "", title, text, checkedByDefault })
+    });
+    const savedId = res.id;
+    state.templates = res.templates;
+
+    if (pendingNewFiles.length > 0) {
+      const fd = new FormData();
+      pendingNewFiles.forEach(f => fd.append("files", f));
+      const up = await api(`/api/templates/${savedId}/files`, { method: "POST", body: fd });
+      state.templates = up.templates;
+    }
+
+    if (isNew && checkedByDefault) {
+      selectedSet.add(savedId);
+    }
+    closeEditor();
+    renderAll();
+    showBanner("manageBanner", "ok", "Шаблон сохранён", 2500);
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function persistSettings(patch) {
+  state.settings = Object.assign({}, state.settings, patch);
+  renderSettings();
+  renderSendList();
+  try {
+    const res = await api("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(state.settings)
+    });
+    state.settings = res.settings;
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function doSend() {
+  const selectedIds = state.templates.filter(t => selectedSet.has(t.id)).map(t => t.id);
+  const code = document.getElementById("codeInput").value;
+  document.getElementById("codeCard").classList.remove("error");
+  showBanner("sendBanner", "", "");
+
+  try {
+    await api("/api/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ selectedIds, code })
+    });
+    pollSendStatus();
+  } catch (e) {
+    if (e.message.toLowerCase().includes("код")) {
+      document.getElementById("codeCard").classList.add("error");
+      document.getElementById("codeInput").focus();
+    }
+    showBanner("sendBanner", "err", e.message);
+  }
+}
+
+async function pollSendStatus() {
+  try {
+    const st = await api("/api/send/status");
+    state.sendStatus = st;
+    renderSendStatus();
+  } catch (_) {}
+}
+
+async function pollTarget() {
+  try {
+    const t = await api("/api/target");
+    state.target = t;
+    renderTarget();
+  } catch (_) {}
+}
+
+// Event wiring
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+});
+
+document.getElementById("themeToggleBtn").addEventListener("click", () => {
+  const next = state.settings.theme === "light" ? "dark" : "light";
+  persistSettings({ theme: next });
+});
+
+const codeInput = document.getElementById("codeInput");
+const clearCodeBtn = document.getElementById("clearCodeBtn");
+codeInput.addEventListener("input", () => {
+  clearCodeBtn.classList.toggle("visible", codeInput.value.length > 0);
+  document.getElementById("codeCard").classList.remove("error");
+  renderSendList();
+});
+clearCodeBtn.addEventListener("click", () => {
+  codeInput.value = "";
+  clearCodeBtn.classList.remove("visible");
+  renderSendList();
+  codeInput.focus();
+});
+
+document.getElementById("selDefaultBtn").addEventListener("click", () => {
+  selectedSet = new Set(state.templates.filter(t => t.checkedByDefault).map(t => t.id));
+  renderSendList();
+});
+document.getElementById("selAllBtn").addEventListener("click", () => {
+  selectedSet = new Set(state.templates.map(t => t.id));
+  renderSendList();
+});
+document.getElementById("selNoneBtn").addEventListener("click", () => {
+  selectedSet.clear();
+  renderSendList();
+});
+
+document.getElementById("sendBtn").addEventListener("click", doSend);
+document.getElementById("cancelSendBtn").addEventListener("click", () => {
+  api("/api/send/cancel", { method: "POST" }).catch(() => {});
+});
+
+// Templates tab events
+document.getElementById("newTplBtn").addEventListener("click", () => openEditor(null));
+document.getElementById("closeEditorBtn").addEventListener("click", closeEditor);
+document.getElementById("cancelEditorBtn").addEventListener("click", closeEditor);
+document.getElementById("saveEditorBtn").addEventListener("click", saveEditor);
+
+document.getElementById("insertCodeBtn").addEventListener("click", () => {
+  const ta = document.getElementById("edText");
+  const start = ta.selectionStart ?? ta.value.length;
+  const end = ta.selectionEnd ?? ta.value.length;
+  const token = "{КОД}";
+  ta.value = ta.value.slice(0, start) + token + ta.value.slice(end);
+  ta.focus();
+  ta.selectionStart = ta.selectionEnd = start + token.length;
+});
+
+const dz = document.getElementById("fileDropzone");
+const fp = document.getElementById("filePickerInput");
+dz.addEventListener("click", () => fp.click());
+fp.addEventListener("change", () => {
+  addFilesToEditor(fp.files);
+  fp.value = "";
+});
+dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("dragover"); });
+dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+dz.addEventListener("drop", e => {
+  e.preventDefault();
+  dz.classList.remove("dragover");
+  addFilesToEditor(e.dataTransfer.files);
+});
+
+document.getElementById("openFolderBtn").addEventListener("click", () => {
+  api("/api/open-folder", { method: "POST" }).catch(() => {});
+});
+document.getElementById("exportZipBtn").addEventListener("click", () => {
+  window.location.href = "/api/export-zip?token=" + encodeURIComponent(TOKEN);
+});
+
+// Import ZIP modal
+const importModal = document.getElementById("importModal");
+document.getElementById("importZipBtn").addEventListener("click", () => {
+  document.getElementById("importZipFile").value = "";
+  importModal.classList.add("open");
+});
+document.getElementById("closeImportBtn").addEventListener("click", () => importModal.classList.remove("open"));
+document.getElementById("cancelImportBtn").addEventListener("click", () => importModal.classList.remove("open"));
+document.querySelectorAll("#importModeSeg button").forEach(btn => {
+  btn.addEventListener("click", () => {
+    importMode = btn.dataset.val;
+    setSegValue("importModeSeg", importMode);
+  });
+});
+document.getElementById("confirmImportBtn").addEventListener("click", async () => {
+  const input = document.getElementById("importZipFile");
+  if (!input.files || !input.files.length) {
+    alert("Выберите .zip файл");
+    return;
+  }
+  const fd = new FormData();
+  fd.append("file", input.files[0]);
+  fd.append("mode", importMode);
+  try {
+    const res = await api("/api/import-zip", { method: "POST", body: fd });
+    state.templates = res.templates;
+    initializedSelection = false;
+    importModal.classList.remove("open");
+    renderAll();
+    showBanner("manageBanner", "ok", `Загружено шаблонов: ${res.imported}`, 4000);
+  } catch (e) {
+    alert(e.message);
+  }
+});
+
+// Settings wiring
+document.getElementById("setHotkey").addEventListener("change", e => persistSettings({ hotkey: e.target.value }));
+document.querySelectorAll("#setSpeedSeg button").forEach(btn => {
+  btn.addEventListener("click", () => persistSettings({ speed: btn.dataset.val }));
+});
+document.querySelectorAll("#setSendKeySeg button").forEach(btn => {
+  btn.addEventListener("click", () => persistSettings({ sendKey: btn.dataset.val }));
+});
+document.querySelectorAll("#setThemeSeg button").forEach(btn => {
+  btn.addEventListener("click", () => persistSettings({ theme: btn.dataset.val }));
+});
+document.getElementById("setCodeLabel").addEventListener("change", e => {
+  persistSettings({ codeLabel: e.target.value.trim() || "Код" });
+});
+document.getElementById("setAlwaysOnTop").addEventListener("change", e => persistSettings({ alwaysOnTop: e.target.checked }));
+document.getElementById("setClearCode").addEventListener("change", e => persistSettings({ clearCodeAfterSend: e.target.checked }));
+document.getElementById("setAutostart").addEventListener("change", e => persistSettings({ autostart: e.target.checked }));
+document.getElementById("setPasteOne").addEventListener("change", e => persistSettings({ pasteOneByOne: e.target.checked }));
+
+document.getElementById("checkUpdateBtn").addEventListener("click", async () => {
+  showBanner("updateBanner", "info", "Проверяю GitHub...");
+  try {
+    const u = await api("/api/check-update");
+    if (u.error) {
+      showBanner("updateBanner", "err", u.error);
+    } else if (u.available) {
+      const el = document.getElementById("updateBanner");
+      el.className = "banner visible ok";
+      el.innerHTML = `<span>Доступна v${escHtml(u.latestVersion)}</span><button class="btn btn-sm" id="dlUpdBtn">Скачать</button>`;
+      document.getElementById("dlUpdBtn").addEventListener("click", () => {
+        api("/api/open-url", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: u.url })
+        });
+      });
+    } else {
+      showBanner("updateBanner", "ok", `У вас актуальная версия (v${u.currentVersion})`, 4000);
+    }
+  } catch (e) {
+    showBanner("updateBanner", "err", e.message);
+  }
+});
+
+// Keyboard shortcuts
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") {
+    if (document.getElementById("editorModal").classList.contains("open")) {
+      closeEditor();
+    } else if (document.getElementById("importModal").classList.contains("open")) {
+      importModal.classList.remove("open");
+    } else if (state.sendStatus && state.sendStatus.running) {
+      api("/api/send/cancel", { method: "POST" }).catch(() => {});
+    } else {
+      api("/api/hide", { method: "POST" }).catch(() => {});
+    }
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+    if (document.getElementById("view-send").classList.contains("active") &&
+        !document.getElementById("editorModal").classList.contains("open")) {
+      e.preventDefault();
+      doSend();
+    }
+  }
+});
+
+window.addEventListener("focus", () => {
+  pollTarget();
+  pollSendStatus();
+});
+
+loadState();
+setInterval(() => {
+  if (!document.hidden) {
+    pollTarget();
+    pollSendStatus();
+  }
+}, 900);
+</script>
+</body>
+</html>
