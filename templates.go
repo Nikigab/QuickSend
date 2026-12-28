@@ -96,6 +96,11 @@ var (
 	}
 
 	reCodePlaceholder     = regexp.MustCompile(`(?i)\{(?:КОД|CODE)\}`)
+	reNamePlaceholder     = regexp.MustCompile(`(?i)\{(?:ИМЯ|NAME)\}`)
+	reDatePlaceholder     = regexp.MustCompile(`(?i)\{(?:ДАТА|DATE)\}`)
+	reEmptyNameComma      = regexp.MustCompile(`(?i)[,\s]+\{(?:ИМЯ|NAME)\}`)
+	reOnlyNameLine        = regexp.MustCompile(`(?i)^\s*\{(?:ИМЯ|NAME)\}\s*[!.,:;?—–-]*\s*$`)
+	reOnlyDateLine        = regexp.MustCompile(`(?i)^\s*\{(?:ДАТА|DATE)\}\s*[!.,:;?—–-]*\s*$`)
 	reURLWithPlaceholder  = regexp.MustCompile(`(?i)(https?://\S*)\{(?:КОД|CODE)\}(\S*)`)
 	reInlineNewPartnerURL = regexp.MustCompile(`(?i)(https?://\S*start=newpartner_)(?:\{(?:КОД|CODE)\})?(?:\s|$)`)
 	reExtractCodeWord     = regexp.MustCompile(`(?i)(?:код|code)[^0-9A-Za-z]*([0-9A-Za-z_-]+(?:\s+[0-9]+)*)`)
@@ -148,11 +153,26 @@ func stripWhitespace(s string) string {
 	return b.String()
 }
 
+type TemplateVars struct {
+	Code string `json:"code"`
+	Name string `json:"name"`
+	Date string `json:"date"`
+}
+
 func applyCodeToText(text, code string) string {
-	codeClean := strings.TrimSpace(code)
+	return applyTemplateVars(text, TemplateVars{Code: code})
+}
+
+func applyTemplateVars(text string, vars TemplateVars) string {
+	codeClean := strings.TrimSpace(vars.Code)
+	nameClean := strings.TrimSpace(vars.Name)
+	dateClean := strings.TrimSpace(vars.Date)
 	rawCode := extractRawCode(codeClean)
 
-	if !hasAnyCodePlaceholder(text) {
+	hasCode := hasAnyCodePlaceholder(text)
+	hasName := reNamePlaceholder.MatchString(text)
+	hasDate := reDatePlaceholder.MatchString(text)
+	if !hasCode && !hasName && !hasDate {
 		return strings.TrimSpace(text)
 	}
 
@@ -162,6 +182,32 @@ func applyCodeToText(text, code string) string {
 	codeHasWord := strings.Contains(codeLower, "код") || strings.Contains(codeLower, "code")
 
 	for _, line := range lines {
+		// 1. Name placeholder
+		if reNamePlaceholder.MatchString(line) {
+			if nameClean == "" {
+				if reOnlyNameLine.MatchString(line) {
+					continue
+				}
+				line = reEmptyNameComma.ReplaceAllString(line, "")
+				line = reNamePlaceholder.ReplaceAllString(line, "")
+			} else {
+				line = reNamePlaceholder.ReplaceAllString(line, nameClean)
+			}
+		}
+
+		// 2. Date placeholder
+		if reDatePlaceholder.MatchString(line) {
+			if dateClean == "" {
+				if reOnlyDateLine.MatchString(line) {
+					continue
+				}
+				line = reDatePlaceholder.ReplaceAllString(line, "")
+			} else {
+				line = reDatePlaceholder.ReplaceAllString(line, dateClean)
+			}
+		}
+
+		// 3. Code placeholder
 		if reURLWithPlaceholder.MatchString(line) {
 			line = reURLWithPlaceholder.ReplaceAllString(line, "${1}"+rawCode+"${2}")
 			out = append(out, line)
@@ -184,7 +230,6 @@ func applyCodeToText(text, code string) string {
 		}
 		if reCodePlaceholder.MatchString(line) {
 			if codeClean == "" {
-				// Skip standalone code line if no code provided
 				continue
 			}
 			lineLower := strings.ToLower(line)

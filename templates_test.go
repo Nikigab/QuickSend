@@ -59,6 +59,25 @@ func TestApplyCodeToText(t *testing.T) {
 	if got4 != want4 {
 		t.Fatalf("dedup standalone code mismatch:\ngot:  %q\nwant: %q", got4, want4)
 	}
+
+	// 5. Combined {ИМЯ}, {КОД}, {ДАТА}
+	txt5 := "{ИМЯ}!\nПерейдите: https://example.com\nКОД {КОД}\nСвяжусь с вами {ДАТА}."
+	got5 := applyTemplateVars(txt5, TemplateVars{
+		Name: "Ахмад",
+		Code: "ZOF46368784",
+		Date: "28.12 с 15:00 до 16:00",
+	})
+	want5 := "Ахмад!\nПерейдите: https://example.com\nКОД ZOF46368784\nСвяжусь с вами 28.12 с 15:00 до 16:00."
+	if got5 != want5 {
+		t.Fatalf("combined vars mismatch:\ngot:  %q\nwant: %q", got5, want5)
+	}
+
+	// 6. Empty {ИМЯ} cleanly drops standalone "{ИМЯ}!" line
+	got6 := applyTemplateVars(txt5, TemplateVars{Code: "ZOF46368784", Date: "29.12"})
+	want6 := "Перейдите: https://example.com\nКОД ZOF46368784\nСвяжусь с вами 29.12."
+	if got6 != want6 {
+		t.Fatalf("empty name mismatch:\ngot:  %q\nwant: %q", got6, want6)
+	}
 }
 
 func TestZipExportAndFolderImport(t *testing.T) {

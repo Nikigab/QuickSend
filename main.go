@@ -25,7 +25,7 @@ import (
 var embeddedWeb embed.FS
 
 const (
-	AppVersion = "1.1.0"
+	AppVersion = "1.2.0"
 	AppTitle   = "БыстраяОтправка — QuickSend"
 	GitHubRepo = "Nikigab/QuickSend"
 )
@@ -406,7 +406,7 @@ func (a *App) routes() http.Handler {
 
 		// POST /api/templates/{id}/files
 		if len(parts) == 2 && parts[1] == "files" && r.Method == http.MethodPost {
-			if err := r.ParseMultipartForm(128 << 20); err != nil {
+			if err := r.ParseMultipartForm(32 << 20); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Ошибка загрузки файлов"})
 				return
 			}
@@ -455,7 +455,7 @@ func (a *App) routes() http.Handler {
 					src.Close()
 					continue
 				}
-				_, copyErr := io.Copy(dst, io.LimitReader(src, 128<<20))
+				_, copyErr := io.Copy(dst, io.LimitReader(src, 512<<20))
 				dst.Close()
 				src.Close()
 				if copyErr == nil {
@@ -524,12 +524,18 @@ func (a *App) routes() http.Handler {
 		var req struct {
 			SelectedIDs []string `json:"selectedIds"`
 			Code        string   `json:"code"`
+			Name        string   `json:"name"`
+			Date        string   `json:"date"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Некорректный запрос"})
 			return
 		}
-		if err := a.startSending(req.SelectedIDs, req.Code); err != nil {
+		if err := a.startSending(req.SelectedIDs, TemplateVars{
+			Code: req.Code,
+			Name: req.Name,
+			Date: req.Date,
+		}); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
@@ -835,7 +841,7 @@ func (a *App) routes() http.Handler {
 	return mux
 }
 
-func (a *App) startSending(selectedIDs []string, code string) error {
+func (a *App) startSending(selectedIDs []string, vars TemplateVars) error {
 	a.sendMu.Lock()
 	if a.sendStatus.Running {
 		a.sendMu.Unlock()
@@ -874,7 +880,7 @@ func (a *App) startSending(selectedIDs []string, code string) error {
 	// Validate required inline URL code
 	var missingCode []string
 	for _, t := range chosen {
-		if hasInlineURLCode(t.Text) && extractRawCode(code) == "" {
+		if hasInlineURLCode(t.Text) && extractRawCode(vars.Code) == "" {
 			missingCode = append(missingCode, t.Title)
 		}
 	}
@@ -894,7 +900,7 @@ func (a *App) startSending(selectedIDs []string, code string) error {
 				}
 			}
 		}
-		finalText := applyCodeToText(t.Text, code)
+		finalText := applyTemplateVars(t.Text, vars)
 		if finalText == "" && len(absFiles) == 0 {
 			continue
 		}

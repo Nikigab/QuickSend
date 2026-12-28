@@ -251,6 +251,51 @@
     font-size: 11.5px;
   }
 
+  .vars-row {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .var-col {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .var-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    font-size: 11.5px;
+    color: var(--text-sec);
+  }
+  .mini-pills {
+    display: flex;
+    gap: 4px;
+  }
+  .mini-pill {
+    border: 1px solid var(--border);
+    background: var(--input-bg);
+    color: var(--text-sec);
+    border-radius: 5px;
+    padding: 1px 6px;
+    font-size: 10.5px;
+    cursor: pointer;
+    line-height: 1.4;
+  }
+  .mini-pill:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+    border-color: var(--border-strong);
+  }
+  .placeholder-btns {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
   .input-wrap {
     position: relative;
     display: flex;
@@ -904,8 +949,34 @@
           <span class="code-hint" id="codeHintEl">Подставляется в {КОД}</span>
         </div>
         <div class="input-wrap">
-          <input type="text" id="codeInput" class="text-input has-clear" placeholder="Например: 123456 или «Код партнёра: 123456»" autocomplete="off">
+          <input type="text" id="codeInput" class="text-input has-clear" placeholder="Например: ZOF46368784 или 123456" autocomplete="off">
           <button class="clear-btn" id="clearCodeBtn" title="Очистить">×</button>
+        </div>
+
+        <div class="vars-row">
+          <div class="var-col">
+            <div class="var-head">
+              <label for="nameInput">Имя</label>
+              <span style="color:var(--text-muted);font-size:10.5px;">{ИМЯ}</span>
+            </div>
+            <div class="input-wrap">
+              <input type="text" id="nameInput" class="text-input has-clear" placeholder="Например: Ахмад" autocomplete="off" style="padding:6px 26px 6px 8px;font-size:12.5px;">
+              <button class="clear-btn" id="clearNameBtn" title="Очистить">×</button>
+            </div>
+          </div>
+          <div class="var-col">
+            <div class="var-head">
+              <label for="dateInput">Дата</label>
+              <div class="mini-pills">
+                <button type="button" class="mini-pill" id="dateTodayBtn" title="Подставить сегодняшнюю дату">Сегодня</button>
+                <button type="button" class="mini-pill" id="dateTomorrowBtn" title="Подставить завтрашнюю дату">Завтра</button>
+              </div>
+            </div>
+            <div class="input-wrap">
+              <input type="text" id="dateInput" class="text-input has-clear" placeholder="28.12 с 15:00 до 16:00" autocomplete="off" style="padding:6px 26px 6px 8px;font-size:12.5px;">
+              <button class="clear-btn" id="clearDateBtn" title="Очистить">×</button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1037,8 +1108,8 @@
         </div>
         <div class="setting-row">
           <div class="setting-info">
-            <div class="setting-name">Очищать код после отправки</div>
-            <div class="setting-desc">Защита от случайной отправки старого кода</div>
+            <div class="setting-name">Очищать код, имя и дату после отправки</div>
+            <div class="setting-desc">Защита от случайной отправки данных прошлого клиента</div>
           </div>
           <label class="switch"><input type="checkbox" id="setClearCode"><span class="slider"></span></label>
         </div>
@@ -1094,11 +1165,15 @@
       <div class="field">
         <div class="field-head">
           <label for="edText">Текст сообщения / подпись к фото</label>
-          <button type="button" class="btn btn-sm" id="insertCodeBtn">+ Вставить {КОД}</button>
+          <div class="placeholder-btns">
+            <button type="button" class="btn btn-sm" data-insert-ph="{КОД}">+ {КОД}</button>
+            <button type="button" class="btn btn-sm" data-insert-ph="{ИМЯ}">+ {ИМЯ}</button>
+            <button type="button" class="btn btn-sm" data-insert-ph="{ДАТА}">+ {ДАТА}</button>
+          </div>
         </div>
-        <textarea id="edText" class="textarea" placeholder="Введите текст сообщения или подпись к картинке..."></textarea>
+        <textarea id="edText" class="textarea" placeholder="Например: {ИМЯ}! Ваш код {КОД}. Свяжусь с вами {ДАТА}."></textarea>
         <div class="field-hint">
-          Подстановка <b>{КОД}</b>: в ссылке (<code>https://site.ru/?id={КОД}</code>) подставятся чистые цифры; на отдельной строке — строка пропустится, если код не введён.
+          Подстановки <b>{КОД}</b>, <b>{ИМЯ}</b> и <b>{ДАТА}</b> берутся из полей на экране «Отправка». В ссылках вместо <code>{КОД}</code> подставятся только цифры/код.
         </div>
       </div>
       <div class="field">
@@ -1181,7 +1256,7 @@
 const TOKEN = "__QS_TOKEN__";
 
 let state = {
-  version: "1.1.0",
+  version: "1.2.0",
   templates: [],
   snippets: [],
   settings: {
@@ -1243,14 +1318,22 @@ function extractRawCodeJS(code) {
   return c.replace(/\s+/g, "");
 }
 
-function previewText(text, code) {
+function previewText(text, vars) {
   if (!text) return "";
-  const codeClean = (code || "").trim();
+  const codeClean = (vars.code || "").trim();
+  const nameClean = (vars.name || "").trim();
+  const dateClean = (vars.date || "").trim();
   const raw = extractRawCodeJS(codeClean);
   const codeHasWord = /код|code/i.test(codeClean);
   const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
   const out = [];
   for (let line of lines) {
+    if (/\{(?:ИМЯ|NAME)\}/i.test(line)) {
+      if (nameClean) line = line.replace(/\{(?:ИМЯ|NAME)\}/gi, nameClean);
+    }
+    if (/\{(?:ДАТА|DATE)\}/i.test(line)) {
+      if (dateClean) line = line.replace(/\{(?:ДАТА|DATE)\}/gi, dateClean);
+    }
     if (/(https?:\/\/\S*)\{(?:КОД|CODE)\}(\S*)/i.test(line)) {
       if (codeClean) line = line.replace(/(https?:\/\/\S*)\{(?:КОД|CODE)\}(\S*)/gi, "$1" + raw + "$2");
       out.push(line.trim());
@@ -1312,9 +1395,18 @@ function renderTarget() {
   }
 }
 
+function getCurrentVars() {
+  return {
+    code: document.getElementById("codeInput").value,
+    name: document.getElementById("nameInput").value,
+    date: document.getElementById("dateInput").value
+  };
+}
+
 function renderSendList() {
   const container = document.getElementById("sendList");
-  const code = document.getElementById("codeInput").value;
+  const vars = getCurrentVars();
+  const code = vars.code;
   document.getElementById("codeLabelEl").textContent = state.settings.codeLabel || "Код";
   document.getElementById("footerHint").textContent =
     "Откройте чат в Telegram или MAX → " + (state.settings.hotkey || "Alt+Q") + " → Отправить (Ctrl+Enter)";
@@ -1346,7 +1438,7 @@ function renderSendList() {
       thumbHtml = "📎";
     }
 
-    const prev = previewText(t.text, code) || (t.files && t.files.length ? t.files.map(f => f.name).join(", ") : "Пустой шаблон");
+    const prev = previewText(t.text, vars) || (t.files && t.files.length ? t.files.map(f => f.name).join(", ") : "Пустой шаблон");
     const badgeCls = (t.needsCode && checked && !extractRawCodeJS(code)) ? "badge req" : "badge";
 
     html += `
@@ -1408,7 +1500,7 @@ function renderManageList() {
     const firstImg = (t.files || []).find(f => f.kind === "image");
     let thumbHtml = (t.files && t.files.length) ? "📎" : "✎";
     if (firstImg) thumbHtml = `<img src="${escHtml(fileUrl(firstImg.url))}" alt="">`;
-    const prev = previewText(t.text, "") || "Без текста";
+    const prev = previewText(t.text, {}) || "Без текста";
 
     html += `
       <div class="manage-card">
@@ -1515,8 +1607,10 @@ function renderSendStatus() {
       } else if (st.lastSuccess && st.lastMessage) {
         showBanner("sendBanner", "ok", st.lastMessage, 5000);
         if (state.settings.clearCodeAfterSend) {
-          document.getElementById("codeInput").value = "";
-          document.getElementById("clearCodeBtn").classList.remove("visible");
+          for (const [inId, clrId] of [["codeInput","clearCodeBtn"],["nameInput","clearNameBtn"],["dateInput","clearDateBtn"]]) {
+            document.getElementById(inId).value = "";
+            document.getElementById(clrId).classList.remove("visible");
+          }
           renderSendList();
         }
       }
@@ -1807,7 +1901,7 @@ async function persistSettings(patch) {
 
 async function doSend() {
   const selectedIds = state.templates.filter(t => selectedSet.has(t.id)).map(t => t.id);
-  const code = document.getElementById("codeInput").value;
+  const vars = getCurrentVars();
   document.getElementById("codeCard").classList.remove("error");
   showBanner("sendBanner", "", "");
 
@@ -1815,7 +1909,7 @@ async function doSend() {
     await api("/api/send", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ selectedIds, code })
+      body: JSON.stringify({ selectedIds, code: vars.code, name: vars.name, date: vars.date })
     });
     pollSendStatus();
   } catch (e) {
@@ -1853,19 +1947,45 @@ document.getElementById("themeToggleBtn").addEventListener("click", () => {
   persistSettings({ theme: next });
 });
 
-const codeInput = document.getElementById("codeInput");
-const clearCodeBtn = document.getElementById("clearCodeBtn");
-codeInput.addEventListener("input", () => {
-  clearCodeBtn.classList.toggle("visible", codeInput.value.length > 0);
-  document.getElementById("codeCard").classList.remove("error");
+function wireClearableInput(inputId, clearBtnId) {
+  const inp = document.getElementById(inputId);
+  const btn = document.getElementById(clearBtnId);
+  inp.addEventListener("input", () => {
+    btn.classList.toggle("visible", inp.value.length > 0);
+    document.getElementById("codeCard").classList.remove("error");
+    renderSendList();
+  });
+  btn.addEventListener("click", () => {
+    inp.value = "";
+    btn.classList.remove("visible");
+    renderSendList();
+    inp.focus();
+  });
+}
+
+wireClearableInput("codeInput", "clearCodeBtn");
+wireClearableInput("nameInput", "clearNameBtn");
+wireClearableInput("dateInput", "clearDateBtn");
+
+function formatShortDate(offsetDays) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  return `${dd}.${mm}`;
+}
+
+function setQuickDate(offsetDays) {
+  const inp = document.getElementById("dateInput");
+  inp.value = formatShortDate(offsetDays) + " ";
+  document.getElementById("clearDateBtn").classList.add("visible");
   renderSendList();
-});
-clearCodeBtn.addEventListener("click", () => {
-  codeInput.value = "";
-  clearCodeBtn.classList.remove("visible");
-  renderSendList();
-  codeInput.focus();
-});
+  inp.focus();
+  inp.setSelectionRange(inp.value.length, inp.value.length);
+}
+
+document.getElementById("dateTodayBtn").addEventListener("click", () => setQuickDate(0));
+document.getElementById("dateTomorrowBtn").addEventListener("click", () => setQuickDate(1));
 
 document.getElementById("selDefaultBtn").addEventListener("click", () => {
   selectedSet = new Set(state.templates.filter(t => t.checkedByDefault).map(t => t.id));
@@ -1891,14 +2011,16 @@ document.getElementById("closeEditorBtn").addEventListener("click", closeEditor)
 document.getElementById("cancelEditorBtn").addEventListener("click", closeEditor);
 document.getElementById("saveEditorBtn").addEventListener("click", saveEditor);
 
-document.getElementById("insertCodeBtn").addEventListener("click", () => {
-  const ta = document.getElementById("edText");
-  const start = ta.selectionStart ?? ta.value.length;
-  const end = ta.selectionEnd ?? ta.value.length;
-  const token = "{КОД}";
-  ta.value = ta.value.slice(0, start) + token + ta.value.slice(end);
-  ta.focus();
-  ta.selectionStart = ta.selectionEnd = start + token.length;
+document.querySelectorAll("button[data-insert-ph]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const ta = document.getElementById("edText");
+    const start = ta.selectionStart ?? ta.value.length;
+    const end = ta.selectionEnd ?? ta.value.length;
+    const token = btn.dataset.insertPh;
+    ta.value = ta.value.slice(0, start) + token + ta.value.slice(end);
+    ta.focus();
+    ta.selectionStart = ta.selectionEnd = start + token.length;
+  });
 });
 
 const dz = document.getElementById("fileDropzone");

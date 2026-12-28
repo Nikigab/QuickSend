@@ -1062,9 +1062,13 @@ type sendTimings struct {
 	afterTextOnlySend   time.Duration
 	afterMediaOnlyPaste time.Duration
 	afterMediaCapPaste  time.Duration
+	videoExtraBase      time.Duration
+	videoExtraPerMB     time.Duration
+	videoExtraCap       time.Duration
 	extraPerFile        time.Duration
 	afterCaptionPaste   time.Duration
 	afterMediaSend      time.Duration
+	afterVideoSend      time.Duration
 }
 
 func getSendTimings(speed string) sendTimings {
@@ -1076,9 +1080,13 @@ func getSendTimings(speed string) sendTimings {
 			afterTextOnlySend:   360 * time.Millisecond,
 			afterMediaOnlyPaste: 820 * time.Millisecond,
 			afterMediaCapPaste:  980 * time.Millisecond,
+			videoExtraBase:      2400 * time.Millisecond,
+			videoExtraPerMB:     110 * time.Millisecond,
+			videoExtraCap:       5000 * time.Millisecond,
 			extraPerFile:        320 * time.Millisecond,
 			afterCaptionPaste:   380 * time.Millisecond,
 			afterMediaSend:      700 * time.Millisecond,
+			afterVideoSend:      1500 * time.Millisecond,
 		}
 	case "standard":
 		return sendTimings{
@@ -1087,9 +1095,13 @@ func getSendTimings(speed string) sendTimings {
 			afterTextOnlySend:   220 * time.Millisecond,
 			afterMediaOnlyPaste: 520 * time.Millisecond,
 			afterMediaCapPaste:  640 * time.Millisecond,
+			videoExtraBase:      1800 * time.Millisecond,
+			videoExtraPerMB:     90 * time.Millisecond,
+			videoExtraCap:       4000 * time.Millisecond,
 			extraPerFile:        220 * time.Millisecond,
 			afterCaptionPaste:   240 * time.Millisecond,
 			afterMediaSend:      450 * time.Millisecond,
+			afterVideoSend:      1200 * time.Millisecond,
 		}
 	default: // "fast" — smart adaptive speed (default)
 		return sendTimings{
@@ -1098,11 +1110,37 @@ func getSendTimings(speed string) sendTimings {
 			afterTextOnlySend:   140 * time.Millisecond,
 			afterMediaOnlyPaste: 360 * time.Millisecond,
 			afterMediaCapPaste:  430 * time.Millisecond,
+			videoExtraBase:      1400 * time.Millisecond,
+			videoExtraPerMB:     80 * time.Millisecond,
+			videoExtraCap:       3500 * time.Millisecond,
 			extraPerFile:        150 * time.Millisecond,
 			afterCaptionPaste:   160 * time.Millisecond,
 			afterMediaSend:      300 * time.Millisecond,
+			afterVideoSend:      950 * time.Millisecond,
 		}
 	}
+}
+
+func computeVideoOrLargeFileExtra(files []string, t sendTimings) (bool, time.Duration) {
+	hasVideo := false
+	var totalBytes int64
+	for _, fp := range files {
+		if fileKind(fp) == "video" {
+			hasVideo = true
+		}
+		if st, err := os.Stat(fp); err == nil {
+			totalBytes += st.Size()
+		}
+	}
+	totalMB := totalBytes / (1024 * 1024)
+	if !hasVideo && totalMB < 4 {
+		return false, 0
+	}
+	extra := t.videoExtraBase + time.Duration(totalMB)*t.videoExtraPerMB
+	if extra > t.videoExtraCap {
+		extra = t.videoExtraCap
+	}
+	return true, extra
 }
 
 func platformRunSend(
@@ -1217,7 +1255,8 @@ func platformRunSend(
 			continue
 		}
 
-		// Case 2 & 3: Media/files only OR media/files + caption
+		// Case 2 & 3: Media/files only OR media/files + caption (with automatic extra wait for videos / large files)
+		isHeavyMedia, heavyExtra := computeVideoOrLargeFileExtra(step.Files, timings)
 		mediaWaitBase := timings.afterMediaOnlyPaste
 		if hasText {
 			mediaWaitBase = timings.afterMediaCapPaste
@@ -1225,14 +1264,15 @@ func platformRunSend(
 
 		if settings.PasteOneByOne && len(step.Files) > 1 {
 			for _, fp := range step.Files {
+				_, perFileExtra := computeVideoOrLargeFileExtra([]string{fp}, timings)
 				if err := winClipboardSetFiles([]string{fp}); err != nil {
 					return sent, fmt.Errorf("ошибка файла в «%s»: %w", step.Title, err)
 				}
-				if err := safeSleep(55*time.Millisecond, sent); err != nil {
+				if err := safeSleep(75*time.Millisecond, sent); err != nil {
 					return sent, err
 				}
 				sendCtrlV()
-				if err := safeSleep(mediaWaitBase, sent); err != nil {
+				if err := safeSleep(mediaWaitBase+perFileExtra, sent); err != nil {
 					return sent, err
 				}
 			}
@@ -1240,11 +1280,11 @@ func platformRunSend(
 			if err := winClipboardSetFiles(step.Files); err != nil {
 				return sent, fmt.Errorf("ошибка файлов в «%s»: %w", step.Title, err)
 			}
-			if err := safeSleep(55*time.Millisecond, sent); err != nil {
+			if err := safeSleep(75*time.Millisecond, sent); err != nil {
 				return sent, err
 			}
 			sendCtrlV()
-			waitMedia := mediaWaitBase
+			waitMedia := mediaWaitBase + heavyExtra
 			if len(step.Files) > 1 {
 				waitMedia += time.Duration(len(step.Files)-1) * timings.extraPerFile
 			}
@@ -1257,11 +1297,15 @@ func platformRunSend(
 			if err := winClipboardSetText(step.Text); err != nil {
 				return sent, fmt.Errorf("ошибка подписи в «%s»: %w", step.Title, err)
 			}
-			if err := safeSleep(50*time.Millisecond, sent); err != nil {
+			if err := safeSleep(60*time.Millisecond, sent); err != nil {
 				return sent, err
 			}
 			sendCtrlV()
-			if err := safeSleep(timings.afterCaptionPaste, sent); err != nil {
+			capWait := timings.afterCaptionPaste
+			if isHeavyMedia {
+				capWait += 140 * time.Millisecond
+			}
+			if err := safeSleep(capWait, sent); err != nil {
 				return sent, err
 			}
 		}
@@ -1270,7 +1314,11 @@ func platformRunSend(
 		sent++
 		prevHadFiles = true
 		if i < len(steps)-1 {
-			if err := safeSleep(timings.afterMediaSend, sent); err != nil {
+			postWait := timings.afterMediaSend
+			if isHeavyMedia {
+				postWait = timings.afterVideoSend
+			}
+			if err := safeSleep(postWait, sent); err != nil {
 				return sent, err
 			}
 		}
