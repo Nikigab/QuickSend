@@ -1165,14 +1165,31 @@ function extractRawCodeJS(code) {
 
 function previewText(text, code) {
   if (!text) return "";
-  const raw = extractRawCodeJS(code);
-  let out = text.replace(/\r\n/g, "\n");
-  if (code && code.trim()) {
-    out = out.replace(/(https?:\/\/\S*)\{(?:КОД|CODE)\}(\S*)/gi, "$1" + raw + "$2");
-    out = out.replace(/(https?:\/\/\S*start=newpartner_)(?:\{(?:КОД|CODE)\})?(?=\s|$)/gi, "$1" + raw);
-    out = out.replace(/\{(?:КОД|CODE)\}/gi, code.trim());
+  const codeClean = (code || "").trim();
+  const raw = extractRawCodeJS(codeClean);
+  const codeHasWord = /код|code/i.test(codeClean);
+  const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+  const out = [];
+  for (let line of lines) {
+    if (/(https?:\/\/\S*)\{(?:КОД|CODE)\}(\S*)/i.test(line)) {
+      if (codeClean) line = line.replace(/(https?:\/\/\S*)\{(?:КОД|CODE)\}(\S*)/gi, "$1" + raw + "$2");
+      out.push(line.trim());
+    } else if (/(https?:\/\/\S*start=newpartner_)(?:\{(?:КОД|CODE)\})?(?=\s|$)/i.test(line)) {
+      if (codeClean) line = line.replace(/(https?:\/\/\S*start=newpartner_)(?:\{(?:КОД|CODE)\})?(?=\s|$)/gi, "$1" + raw);
+      out.push(line.trim());
+    } else if (/\{(?:КОД|CODE)\}/i.test(line)) {
+      if (!codeClean) {
+        out.push(line.trim());
+      } else if (codeHasWord && /код|code/i.test(line)) {
+        out.push(codeClean);
+      } else {
+        out.push(line.replace(/\{(?:КОД|CODE)\}/gi, codeClean).trim());
+      }
+    } else if (line.trim()) {
+      out.push(line.trim());
+    }
   }
-  return out.split("\n").map(l => l.trim()).filter(Boolean).join(" · ");
+  return out.filter(Boolean).join(" · ");
 }
 
 function showBanner(elId, type, msg, autoHideMs = 0) {

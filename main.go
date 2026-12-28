@@ -902,7 +902,11 @@ func checkGitHubUpdate() UpdateCheckResult {
 }
 
 func (a *App) startHTTPServer() (string, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	bindAddr := "127.0.0.1:0"
+	if p := strings.TrimSpace(os.Getenv("QUICKSEND_PORT")); p != "" {
+		bindAddr = "127.0.0.1:" + p
+	}
+	ln, err := net.Listen("tcp", bindAddr)
 	if err != nil {
 		return "", err
 	}

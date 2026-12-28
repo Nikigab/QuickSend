@@ -338,6 +338,9 @@ func (a *App) loadTemplates() {
 	data, err := os.ReadFile(a.templatesJSONPath())
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
+			if a.tryLoadSeedZipLocked() {
+				return
+			}
 			a.seedExampleTemplatesLocked()
 			return
 		}
@@ -363,6 +366,30 @@ func (a *App) loadTemplates() {
 		items[i].Order = i
 	}
 	a.templates = items
+}
+
+func (a *App) tryLoadSeedZipLocked() bool {
+	exePath, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	exeDir := filepath.Dir(exePath)
+	candidates := []string{
+		filepath.Join(exeDir, "templates_seed.zip"),
+		filepath.Join(exeDir, "Шаблоны.zip"),
+	}
+	for _, p := range candidates {
+		raw, err := os.ReadFile(p)
+		if err != nil || len(raw) == 0 {
+			continue
+		}
+		// importTemplatesZip acquires a.mu.Lock; loadTemplates is called before HTTP server starts without lock held.
+		n, err := a.importTemplatesZip(raw, "replace")
+		if err == nil && n > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) seedExampleTemplatesLocked() {
