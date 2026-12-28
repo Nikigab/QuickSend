@@ -130,6 +130,9 @@ const (
 	nifMessage = 0x00000001
 	nifIcon    = 0x00000002
 	nifTip     = 0x00000004
+	nifInfo    = 0x00000010
+
+	niifNone = 0x00000000
 
 	mfString    = 0x00000000
 	mfSeparator = 0x00000800
@@ -1018,39 +1021,77 @@ func isEscPressed() bool {
 	return state&0x8000 != 0
 }
 
+func showTrayNotification(title, body string) {
+	if trayHwnd == 0 {
+		return
+	}
+	var nid notifyIconDataW
+	nid.cbSize = uint32(unsafe.Sizeof(nid))
+	nid.hWnd = trayHwnd
+	nid.uID = 1
+	nid.uFlags = nifInfo
+	nid.dwInfoFlags = niifNone
+
+	if t16, err := windows.UTF16FromString(title); err == nil {
+		if len(t16) > len(nid.szInfoTitle) {
+			t16 = append(t16[:len(nid.szInfoTitle)-1], 0)
+		}
+		copy(nid.szInfoTitle[:], t16)
+	}
+	if b16, err := windows.UTF16FromString(body); err == nil {
+		if len(b16) > len(nid.szInfo) {
+			b16 = append(b16[:len(nid.szInfo)-1], 0)
+		}
+		copy(nid.szInfo[:], b16)
+	}
+	procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
+}
+
 type sendTimings struct {
-	focusWait      time.Duration
-	afterFilePaste time.Duration
-	extraPerFile   time.Duration
-	afterTextPaste time.Duration
-	afterSend      time.Duration
+	focusWait           time.Duration
+	afterTextOnlyPaste  time.Duration
+	afterTextOnlySend   time.Duration
+	afterMediaOnlyPaste time.Duration
+	afterMediaCapPaste  time.Duration
+	extraPerFile        time.Duration
+	afterCaptionPaste   time.Duration
+	afterMediaSend      time.Duration
 }
 
 func getSendTimings(speed string) sendTimings {
 	switch speed {
-	case "fast":
-		return sendTimings{
-			focusWait:      220 * time.Millisecond,
-			afterFilePaste: 520 * time.Millisecond,
-			extraPerFile:   180 * time.Millisecond,
-			afterTextPaste: 220 * time.Millisecond,
-			afterSend:      450 * time.Millisecond,
-		}
 	case "safe":
 		return sendTimings{
-			focusWait:      380 * time.Millisecond,
-			afterFilePaste: 1150 * time.Millisecond,
-			extraPerFile:   350 * time.Millisecond,
-			afterTextPaste: 450 * time.Millisecond,
-			afterSend:      900 * time.Millisecond,
+			focusWait:           320 * time.Millisecond,
+			afterTextOnlyPaste:  240 * time.Millisecond,
+			afterTextOnlySend:   360 * time.Millisecond,
+			afterMediaOnlyPaste: 820 * time.Millisecond,
+			afterMediaCapPaste:  980 * time.Millisecond,
+			extraPerFile:        320 * time.Millisecond,
+			afterCaptionPaste:   380 * time.Millisecond,
+			afterMediaSend:      700 * time.Millisecond,
 		}
-	default: // standard
+	case "standard":
 		return sendTimings{
-			focusWait:      280 * time.Millisecond,
-			afterFilePaste: 780 * time.Millisecond,
-			extraPerFile:   240 * time.Millisecond,
-			afterTextPaste: 320 * time.Millisecond,
-			afterSend:      650 * time.Millisecond,
+			focusWait:           220 * time.Millisecond,
+			afterTextOnlyPaste:  160 * time.Millisecond,
+			afterTextOnlySend:   220 * time.Millisecond,
+			afterMediaOnlyPaste: 520 * time.Millisecond,
+			afterMediaCapPaste:  640 * time.Millisecond,
+			extraPerFile:        220 * time.Millisecond,
+			afterCaptionPaste:   240 * time.Millisecond,
+			afterMediaSend:      450 * time.Millisecond,
+		}
+	default: // "fast" — smart adaptive speed (default)
+		return sendTimings{
+			focusWait:           160 * time.Millisecond,
+			afterTextOnlyPaste:  110 * time.Millisecond,
+			afterTextOnlySend:   140 * time.Millisecond,
+			afterMediaOnlyPaste: 360 * time.Millisecond,
+			afterMediaCapPaste:  430 * time.Millisecond,
+			extraPerFile:        150 * time.Millisecond,
+			afterCaptionPaste:   160 * time.Millisecond,
+			afterMediaSend:      300 * time.Millisecond,
 		}
 	}
 }
@@ -1069,7 +1110,7 @@ func platformRunSend(
 	prevClip, hadClip := winClipboardGetText()
 	defer func() {
 		if hadClip {
-			time.Sleep(120 * time.Millisecond)
+			time.Sleep(100 * time.Millisecond)
 			_ = winClipboardSetText(prevClip)
 		}
 	}()
@@ -1099,8 +1140,8 @@ func platformRunSend(
 				return err
 			}
 			rem := time.Until(deadline)
-			if rem > 25*time.Millisecond {
-				rem = 25 * time.Millisecond
+			if rem > 20*time.Millisecond {
+				rem = 20 * time.Millisecond
 			}
 			time.Sleep(rem)
 		}
@@ -1109,7 +1150,7 @@ func platformRunSend(
 
 	// Hide QuickSend and return focus to messenger
 	platformHideWindow()
-	time.Sleep(90 * time.Millisecond)
+	time.Sleep(70 * time.Millisecond)
 	forceForegroundWindow(target.HWND)
 	releaseModifiers()
 
@@ -1124,49 +1165,65 @@ func platformRunSend(
 	}
 
 	sent := 0
+	prevHadFiles := false
 	for i, step := range steps {
 		onProgress(i+1, step.Title)
 		if err := checkSafety(sent); err != nil {
 			return sent, err
 		}
-		if i > 0 {
-			// Verify input box still has focus before the next message (instant if already focused)
+		// Only re-verify focus after media steps (text-only steps keep cursor in input box)
+		if i > 0 && prevHadFiles {
 			ensureChatInputFocused(target.HWND, target, false)
 			if err := checkSafety(sent); err != nil {
 				return sent, err
 			}
 		}
 
-		if len(step.Files) == 0 {
+		hasFiles := len(step.Files) > 0
+		hasText := strings.TrimSpace(step.Text) != ""
+
+		// Case 1: Text-only message (ultra-fast path)
+		if !hasFiles {
+			if !hasText {
+				continue
+			}
 			if err := winClipboardSetText(step.Text); err != nil {
 				return sent, fmt.Errorf("ошибка буфера на «%s»: %w", step.Title, err)
 			}
-			if err := safeSleep(80*time.Millisecond, sent); err != nil {
+			if err := safeSleep(40*time.Millisecond, sent); err != nil {
 				return sent, err
 			}
 			sendCtrlV()
-			if err := safeSleep(timings.afterTextPaste, sent); err != nil {
+			if err := safeSleep(timings.afterTextOnlyPaste, sent); err != nil {
 				return sent, err
 			}
 			sendEnterKey(useCtrlEnter)
 			sent++
-			if err := safeSleep(timings.afterSend, sent); err != nil {
-				return sent, err
+			prevHadFiles = false
+			if i < len(steps)-1 {
+				if err := safeSleep(timings.afterTextOnlySend, sent); err != nil {
+					return sent, err
+				}
 			}
 			continue
 		}
 
-		// Step has files (photos / videos / docs) + optional caption
+		// Case 2 & 3: Media/files only OR media/files + caption
+		mediaWaitBase := timings.afterMediaOnlyPaste
+		if hasText {
+			mediaWaitBase = timings.afterMediaCapPaste
+		}
+
 		if settings.PasteOneByOne && len(step.Files) > 1 {
 			for _, fp := range step.Files {
 				if err := winClipboardSetFiles([]string{fp}); err != nil {
 					return sent, fmt.Errorf("ошибка файла в «%s»: %w", step.Title, err)
 				}
-				if err := safeSleep(80*time.Millisecond, sent); err != nil {
+				if err := safeSleep(55*time.Millisecond, sent); err != nil {
 					return sent, err
 				}
 				sendCtrlV()
-				if err := safeSleep(timings.afterFilePaste, sent); err != nil {
+				if err := safeSleep(mediaWaitBase, sent); err != nil {
 					return sent, err
 				}
 			}
@@ -1174,11 +1231,11 @@ func platformRunSend(
 			if err := winClipboardSetFiles(step.Files); err != nil {
 				return sent, fmt.Errorf("ошибка файлов в «%s»: %w", step.Title, err)
 			}
-			if err := safeSleep(90*time.Millisecond, sent); err != nil {
+			if err := safeSleep(55*time.Millisecond, sent); err != nil {
 				return sent, err
 			}
 			sendCtrlV()
-			waitMedia := timings.afterFilePaste
+			waitMedia := mediaWaitBase
 			if len(step.Files) > 1 {
 				waitMedia += time.Duration(len(step.Files)-1) * timings.extraPerFile
 			}
@@ -1187,27 +1244,34 @@ func platformRunSend(
 			}
 		}
 
-		if strings.TrimSpace(step.Text) != "" {
+		if hasText {
 			if err := winClipboardSetText(step.Text); err != nil {
 				return sent, fmt.Errorf("ошибка подписи в «%s»: %w", step.Title, err)
 			}
-			if err := safeSleep(85*time.Millisecond, sent); err != nil {
+			if err := safeSleep(50*time.Millisecond, sent); err != nil {
 				return sent, err
 			}
 			sendCtrlV()
-			if err := safeSleep(timings.afterTextPaste, sent); err != nil {
+			if err := safeSleep(timings.afterCaptionPaste, sent); err != nil {
 				return sent, err
 			}
 		}
 
 		sendEnterKey(useCtrlEnter)
 		sent++
-		if err := safeSleep(timings.afterSend+150*time.Millisecond, sent); err != nil {
-			return sent, err
+		prevHadFiles = true
+		if i < len(steps)-1 {
+			if err := safeSleep(timings.afterMediaSend, sent); err != nil {
+				return sent, err
+			}
 		}
 	}
 
 	procMessageBeep.Call(0)
+	showTrayNotification(
+		"Готово · БыстраяОтправка",
+		fmt.Sprintf("Отправлено %d сообщ. → %s", sent, target.Label),
+	)
 	return sent, nil
 }
 

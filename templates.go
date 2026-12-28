@@ -61,7 +61,7 @@ type AppSettings struct {
 func defaultSettings() AppSettings {
 	return AppSettings{
 		Hotkey:             "Alt+Q",
-		Speed:              "standard",
+		Speed:              "fast",
 		SendKey:            "enter",
 		PasteOneByOne:      false,
 		ClearCodeAfterSend: true,
@@ -310,7 +310,7 @@ func (a *App) loadSettings() {
 		s.Hotkey = "Alt+Q"
 	}
 	if s.Speed != "fast" && s.Speed != "standard" && s.Speed != "safe" {
-		s.Speed = "standard"
+		s.Speed = "fast"
 	}
 	if s.SendKey != "enter" && s.SendKey != "ctrl_enter" {
 		s.SendKey = "enter"

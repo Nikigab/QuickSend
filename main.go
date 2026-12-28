@@ -25,7 +25,7 @@ import (
 var embeddedWeb embed.FS
 
 const (
-	AppVersion = "1.0.1"
+	AppVersion = "1.0.2"
 	AppTitle   = "БыстраяОтправка — QuickSend"
 	GitHubRepo = "Nikigab/QuickSend"
 )
