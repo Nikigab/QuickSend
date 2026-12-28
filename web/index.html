@@ -116,11 +116,12 @@
     border: none;
     background: transparent;
     color: var(--text-sec);
-    padding: 6px 10px;
+    padding: 6px 6px;
     border-radius: 6px;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 500;
     cursor: pointer;
+    white-space: nowrap;
     transition: background 0.14s, color 0.14s;
   }
 
@@ -841,6 +842,31 @@
     color: var(--text);
   }
 
+  .snip-trigger {
+    display: inline-block;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--pill-bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .snip-body {
+    font-size: 12.5px;
+    color: var(--text-sec);
+    white-space: pre-wrap;
+    word-break: break-word;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .snip-card.off {
+    opacity: 0.55;
+  }
+
   .version-row {
     display: flex;
     align-items: center;
@@ -857,6 +883,7 @@
     <div class="tabs">
       <button class="tab-btn active" data-tab="send">Отправка</button>
       <button class="tab-btn" data-tab="templates">Шаблоны</button>
+      <button class="tab-btn" data-tab="snippets">Автозамена</button>
       <button class="tab-btn" data-tab="settings">Настройки</button>
     </div>
     <button class="icon-btn" id="themeToggleBtn" title="Переключить тему">☾</button>
@@ -925,7 +952,28 @@
     </div>
   </div>
 
-  <!-- TAB 3: SETTINGS -->
+  <!-- TAB 3: SNIPPETS (Автозамена) -->
+  <div class="view" id="view-snippets">
+    <div class="scroll-body">
+      <div class="settings-card" style="gap:8px;">
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-name" style="font-weight:500;">Автозамена текста везде в Windows</div>
+            <div class="setting-desc">Напишите сокращение (например, <b>ндз своему</b>) в Telegram, MAX, браузере или AmoCRM и нажмите <b>Пробел</b> или <b>Tab</b> — подставится полная фраза.</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="snippetsMasterToggle"><span class="slider"></span></label>
+        </div>
+      </div>
+
+      <div class="manage-bar">
+        <button class="btn btn-primary" id="newSnipBtn">+ Добавить сокращение</button>
+      </div>
+      <div class="banner" id="snippetsBanner"></div>
+      <div class="tpl-list" id="snippetsList"></div>
+    </div>
+  </div>
+
+  <!-- TAB 4: SETTINGS -->
   <div class="view" id="view-settings">
     <div class="scroll-body">
       <div class="settings-card">
@@ -1073,6 +1121,35 @@
   </div>
 </div>
 
+<!-- Snippet Editor Modal -->
+<div class="modal-backdrop" id="snippetModal">
+  <div class="modal" style="max-width: 420px;">
+    <div class="modal-head">
+      <span id="snipModalTitle">Новое сокращение</span>
+      <button class="icon-btn" id="closeSnipBtn" style="width:28px;height:28px;">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label for="snTrigger">Сокращение (что вы печатаете)</label>
+        <input type="text" id="snTrigger" class="text-input" placeholder="Например: ндз своему" autocomplete="off">
+        <div class="field-hint">Можно писать с пробелами, регистр не важен. Срабатывает после нажатия <b>Пробел</b> или <b>Tab</b>.</div>
+      </div>
+      <div class="field">
+        <label for="snReplacement">Полная фраза (на что заменить)</label>
+        <textarea id="snReplacement" class="textarea" placeholder="Введите полный текст, который подставится вместо сокращения..."></textarea>
+      </div>
+      <label class="check-label">
+        <input type="checkbox" id="snEnabled" checked style="accent-color: var(--accent-bg); width:16px; height:16px;">
+        <span>Активно</span>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="cancelSnipBtn">Отмена</button>
+      <button class="btn btn-primary" id="saveSnipBtn" style="padding:8px 16px;">Сохранить</button>
+    </div>
+  </div>
+</div>
+
 <!-- Import ZIP Modal -->
 <div class="modal-backdrop" id="importModal">
   <div class="modal" style="max-width: 390px;">
@@ -1104,8 +1181,9 @@
 const TOKEN = "__QS_TOKEN__";
 
 let state = {
-  version: "1.0.0",
+  version: "1.1.0",
   templates: [],
+  snippets: [],
   settings: {
     hotkey: "Alt+Q",
     speed: "fast",
@@ -1115,7 +1193,8 @@ let state = {
     autostart: false,
     theme: "dark",
     codeLabel: "Код",
-    alwaysOnTop: true
+    alwaysOnTop: true,
+    snippetsEnabled: true
   },
   target: { valid: false, label: "" },
   sendStatus: { running: false }
@@ -1124,6 +1203,7 @@ let state = {
 let selectedSet = new Set();
 let initializedSelection = false;
 let editingId = null;
+let editingSnipId = null;
 let pendingNewFiles = [];
 let importMode = "merge";
 let lastStatusSeq = -1;
@@ -1445,6 +1525,111 @@ function renderSendStatus() {
   updateSendButton();
 }
 
+function renderSnippets() {
+  const master = document.getElementById("snippetsMasterToggle");
+  master.checked = state.settings.snippetsEnabled !== false;
+
+  const container = document.getElementById("snippetsList");
+  const list = state.snippets || [];
+  if (!list.length) {
+    container.innerHTML = `<div class="empty-state">Пока нет сокращений. Нажмите «+ Добавить сокращение», чтобы создать первое.</div>`;
+    return;
+  }
+
+  let html = "";
+  for (const s of list) {
+    html += `
+      <div class="manage-card snip-card ${s.enabled ? "" : "off"}">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <span class="snip-trigger">${escHtml(s.trigger)}</span>
+          <label class="switch" title="Вкл / выкл">
+            <input type="checkbox" data-snip-toggle="${escHtml(s.id)}" ${s.enabled ? "checked" : ""}>
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="snip-body">${escHtml(s.replacement)}</div>
+        <div class="manage-actions" style="justify-content:flex-end;">
+          <div class="manage-btns">
+            <button class="btn btn-sm" data-snip-act="edit" data-id="${escHtml(s.id)}">Изменить</button>
+            <button class="btn btn-sm btn-danger" data-snip-act="del" data-id="${escHtml(s.id)}" title="Удалить">×</button>
+          </div>
+        </div>
+      </div>`;
+  }
+  container.innerHTML = html;
+
+  container.querySelectorAll("input[data-snip-toggle]").forEach(chk => {
+    chk.addEventListener("change", async () => {
+      const id = chk.dataset.snipToggle;
+      const item = (state.snippets || []).find(x => x.id === id);
+      if (!item) return;
+      try {
+        const res = await api("/api/snippets", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: item.id, trigger: item.trigger, replacement: item.replacement, enabled: chk.checked })
+        });
+        state.snippets = res.snippets;
+        renderSnippets();
+      } catch (e) { showBanner("snippetsBanner", "err", e.message, 4000); }
+    });
+  });
+
+  container.querySelectorAll("button[data-snip-act]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.id;
+      if (btn.dataset.snipAct === "edit") {
+        openSnippetEditor(id);
+      } else if (btn.dataset.snipAct === "del") {
+        const item = (state.snippets || []).find(x => x.id === id);
+        if (!confirm(`Удалить сокращение «${item ? item.trigger : ""}»?`)) return;
+        try {
+          const res = await api(`/api/snippets/${id}`, { method: "DELETE" });
+          state.snippets = res.snippets;
+          renderSnippets();
+        } catch (e) { showBanner("snippetsBanner", "err", e.message, 4000); }
+      }
+    });
+  });
+}
+
+function openSnippetEditor(id) {
+  editingSnipId = id || null;
+  const item = id ? (state.snippets || []).find(x => x.id === id) : null;
+  document.getElementById("snipModalTitle").textContent = item ? "Редактировать сокращение" : "Новое сокращение";
+  document.getElementById("snTrigger").value = item ? item.trigger : "";
+  document.getElementById("snReplacement").value = item ? item.replacement : "";
+  document.getElementById("snEnabled").checked = item ? !!item.enabled : true;
+  document.getElementById("snippetModal").classList.add("open");
+  setTimeout(() => document.getElementById("snTrigger").focus(), 40);
+}
+
+function closeSnippetEditor() {
+  document.getElementById("snippetModal").classList.remove("open");
+  editingSnipId = null;
+}
+
+async function saveSnippetEditor() {
+  const trigger = document.getElementById("snTrigger").value.trim();
+  const replacement = document.getElementById("snReplacement").value;
+  const enabled = document.getElementById("snEnabled").checked;
+  if (!trigger) { alert("Введите сокращение"); return; }
+  if (!replacement.trim()) { alert("Введите полный текст замены"); return; }
+  try {
+    const res = await api("/api/snippets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: editingSnipId || "", trigger, replacement, enabled })
+    });
+    state.snippets = res.snippets;
+    closeSnippetEditor();
+    renderSnippets();
+    showBanner("snippetsBanner", "ok", "Сокращение сохранено", 2500);
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
 function renderAll() {
   if (!initializedSelection) {
     selectedSet = new Set(state.templates.filter(t => t.checkedByDefault).map(t => t.id));
@@ -1458,6 +1643,7 @@ function renderAll() {
   renderTarget();
   renderSendList();
   renderManageList();
+  renderSnippets();
   renderSettings();
   renderSendStatus();
 }
@@ -1763,6 +1949,7 @@ document.getElementById("confirmImportBtn").addEventListener("click", async () =
   try {
     const res = await api("/api/import-zip", { method: "POST", body: fd });
     state.templates = res.templates;
+    if (res.snippets) state.snippets = res.snippets;
     initializedSelection = false;
     importModal.classList.remove("open");
     renderAll();
@@ -1771,6 +1958,15 @@ document.getElementById("confirmImportBtn").addEventListener("click", async () =
     alert(e.message);
   }
 });
+
+// Snippets tab events
+document.getElementById("snippetsMasterToggle").addEventListener("change", e => {
+  persistSettings({ snippetsEnabled: e.target.checked });
+});
+document.getElementById("newSnipBtn").addEventListener("click", () => openSnippetEditor(null));
+document.getElementById("closeSnipBtn").addEventListener("click", closeSnippetEditor);
+document.getElementById("cancelSnipBtn").addEventListener("click", closeSnippetEditor);
+document.getElementById("saveSnipBtn").addEventListener("click", saveSnippetEditor);
 
 // Settings wiring
 document.getElementById("setHotkey").addEventListener("change", e => persistSettings({ hotkey: e.target.value }));
@@ -1821,6 +2017,8 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape") {
     if (document.getElementById("editorModal").classList.contains("open")) {
       closeEditor();
+    } else if (document.getElementById("snippetModal").classList.contains("open")) {
+      closeSnippetEditor();
     } else if (document.getElementById("importModal").classList.contains("open")) {
       importModal.classList.remove("open");
     } else if (state.sendStatus && state.sendStatus.running) {

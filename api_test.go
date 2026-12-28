@@ -97,4 +97,31 @@ func TestHTTPAPIEndToEnd(t *testing.T) {
 	if len(zipBytes) < 100 {
 		t.Fatalf("zip unexpectedly small: %d bytes", len(zipBytes))
 	}
+
+	// 7. Create & delete snippet (Автозамена)
+	req, _ = http.NewRequest("POST", srv.URL+"/api/snippets", strings.NewReader(`{"trigger":"ндз своему","replacement":"Добрый день! Не удалось дозвониться.","enabled":true}`))
+	req.Header.Set("X-QS-Token", app.sessionToken)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("create snippet failed: err=%v status=%v", err, resp)
+	}
+	var snRes struct {
+		OK       bool          `json:"ok"`
+		ID       string        `json:"id"`
+		Snippets []SnippetItem `json:"snippets"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&snRes)
+	resp.Body.Close()
+	if !snRes.OK || snRes.ID == "" {
+		t.Fatalf("unexpected snippet response: %+v", snRes)
+	}
+
+	req, _ = http.NewRequest("DELETE", srv.URL+"/api/snippets/"+snRes.ID, nil)
+	req.Header.Set("X-QS-Token", app.sessionToken)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("delete snippet failed: err=%v status=%v", err, resp)
+	}
+	resp.Body.Close()
 }

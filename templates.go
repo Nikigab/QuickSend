@@ -56,6 +56,16 @@ type AppSettings struct {
 	Theme              string `json:"theme"` // "dark", "light"
 	CodeLabel          string `json:"codeLabel"`
 	AlwaysOnTop        bool   `json:"alwaysOnTop"`
+	SnippetsEnabled    *bool  `json:"snippetsEnabled,omitempty"`
+}
+
+func boolPtr(b bool) *bool { return &b }
+
+func (s AppSettings) isSnippetsEnabled() bool {
+	if s.SnippetsEnabled == nil {
+		return true
+	}
+	return *s.SnippetsEnabled
 }
 
 func defaultSettings() AppSettings {
@@ -69,6 +79,7 @@ func defaultSettings() AppSettings {
 		Theme:              "dark",
 		CodeLabel:          "Код",
 		AlwaysOnTop:        true,
+		SnippetsEnabled:    boolPtr(true),
 	}
 }
 
@@ -321,6 +332,9 @@ func (a *App) loadSettings() {
 	if strings.TrimSpace(s.CodeLabel) == "" {
 		s.CodeLabel = "Код"
 	}
+	if s.SnippetsEnabled == nil {
+		s.SnippetsEnabled = boolPtr(true)
+	}
 	a.settings = s
 }
 
@@ -478,6 +492,8 @@ func (a *App) exportTemplatesZip(w io.Writer) error {
 	a.mu.RLock()
 	items := make([]TemplateItem, len(a.templates))
 	copy(items, a.templates)
+	snips := make([]SnippetItem, len(a.snippets))
+	copy(snips, a.snippets)
 	a.mu.RUnlock()
 
 	zw := zip.NewWriter(w)
@@ -493,6 +509,14 @@ func (a *App) exportTemplatesZip(w io.Writer) error {
 	}
 	if _, err := mw.Write(metaBytes); err != nil {
 		return err
+	}
+
+	if len(snips) > 0 {
+		if sb, err := json.MarshalIndent(snips, "", "  "); err == nil {
+			if sw, err := zw.Create("snippets.json"); err == nil {
+				_, _ = sw.Write(sb)
+			}
+		}
 	}
 
 	for _, t := range items {
@@ -572,13 +596,15 @@ func (a *App) importTemplatesZip(zipBytes []byte, mode string) (int, error) {
 		return 0, fmt.Errorf("не удалось открыть ZIP-архив: %w", err)
 	}
 
-	// Check if native templates.json exists
+	// Check if native templates.json or snippets.json exists
 	var metaFile *zip.File
+	var snipsFile *zip.File
 	for _, f := range zr.File {
 		clean := strings.TrimPrefix(strings.ReplaceAll(f.Name, "\\", "/"), "./")
 		if clean == "templates.json" {
 			metaFile = f
-			break
+		} else if clean == "snippets.json" {
+			snipsFile = f
 		}
 	}
 
@@ -780,5 +806,42 @@ func (a *App) importTemplatesZip(zipBytes []byte, mode string) (int, error) {
 	if err := a.saveTemplatesLocked(); err != nil {
 		return 0, err
 	}
+
+	// Optionally import snippets.json if present in the ZIP
+	if snipsFile != nil {
+		if rc, err := snipsFile.Open(); err == nil {
+			rawSnips, err := io.ReadAll(io.LimitReader(rc, 5<<20))
+			rc.Close()
+			if err == nil {
+				var impSnips []SnippetItem
+				if json.Unmarshal(rawSnips, &impSnips) == nil && len(impSnips) > 0 {
+					if mode == "replace" {
+						a.snippets = nil
+					}
+					existingTrig := map[string]bool{}
+					for _, s := range a.snippets {
+						existingTrig[strings.ToLower(normalizeTrigger(s.Trigger))] = true
+					}
+					for _, s := range impSnips {
+						trig := normalizeTrigger(s.Trigger)
+						if trig == "" || strings.TrimSpace(s.Replacement) == "" {
+							continue
+						}
+						if mode == "merge" && existingTrig[strings.ToLower(trig)] {
+							continue
+						}
+						if s.ID == "" || !safeID(s.ID) || mode == "merge" {
+							s.ID = newSnippetID()
+						}
+						s.Trigger = trig
+						a.snippets = append(a.snippets, s)
+						existingTrig[strings.ToLower(trig)] = true
+					}
+					_ = a.saveSnippetsLocked()
+				}
+			}
+		}
+	}
+
 	return len(imported), nil
 }

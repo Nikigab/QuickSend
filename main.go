@@ -25,7 +25,7 @@ import (
 var embeddedWeb embed.FS
 
 const (
-	AppVersion = "1.0.2"
+	AppVersion = "1.1.0"
 	AppTitle   = "БыстраяОтправка — QuickSend"
 	GitHubRepo = "Nikigab/QuickSend"
 )
@@ -70,6 +70,7 @@ type App struct {
 	mu           sync.RWMutex
 	dataDir      string
 	templates    []TemplateItem
+	snippets     []SnippetItem
 	settings     AppSettings
 	sessionToken string
 	serverURL    string
@@ -94,6 +95,8 @@ func newApp() *App {
 	}
 	a.loadSettings()
 	a.loadTemplates()
+	a.loadSnippets()
+	platformSyncSnippets(a.settings.isSnippetsEnabled(), a.snippets)
 	return a
 }
 
@@ -153,6 +156,8 @@ func (a *App) routes() http.Handler {
 		}
 		a.mu.RLock()
 		tpls := a.buildTemplateDTOsLocked()
+		snips := make([]SnippetItem, len(a.snippets))
+		copy(snips, a.snippets)
 		settings := a.settings
 		a.mu.RUnlock()
 
@@ -166,6 +171,7 @@ func (a *App) routes() http.Handler {
 			"platform":   platformName(),
 			"dataDir":    a.dataDir,
 			"templates":  tpls,
+			"snippets":   snips,
 			"settings":   settings,
 			"target":     platformGetTargetInfo(),
 			"sendStatus": st,
@@ -550,6 +556,122 @@ func (a *App) routes() http.Handler {
 		writeJSON(w, http.StatusOK, st)
 	})
 
+	mux.HandleFunc("/api/snippets", func(w http.ResponseWriter, r *http.Request) {
+		if !a.checkToken(r) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			ID          string `json:"id"`
+			Trigger     string `json:"trigger"`
+			Replacement string `json:"replacement"`
+			Enabled     bool   `json:"enabled"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Некорректные данные"})
+			return
+		}
+		trig := normalizeTrigger(req.Trigger)
+		if trig == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Введите сокращение (триггер)"})
+			return
+		}
+		if strings.TrimSpace(req.Replacement) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Введите полный текст замены"})
+			return
+		}
+
+		a.mu.Lock()
+		defer a.mu.Unlock()
+
+		// Prevent duplicate trigger
+		for _, existing := range a.snippets {
+			if existing.ID != req.ID && strings.EqualFold(normalizeTrigger(existing.Trigger), trig) {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Такое сокращение уже существует"})
+				return
+			}
+		}
+
+		var savedID string
+		if req.ID != "" && safeID(req.ID) {
+			found := false
+			for i := range a.snippets {
+				if a.snippets[i].ID == req.ID {
+					a.snippets[i].Trigger = trig
+					a.snippets[i].Replacement = req.Replacement
+					a.snippets[i].Enabled = req.Enabled
+					savedID = req.ID
+					found = true
+					break
+				}
+			}
+			if !found {
+				writeJSON(w, http.StatusNotFound, map[string]string{"error": "Сокращение не найдено"})
+				return
+			}
+		} else {
+			savedID = newSnippetID()
+			a.snippets = append(a.snippets, SnippetItem{
+				ID:          savedID,
+				Trigger:     trig,
+				Replacement: req.Replacement,
+				Enabled:     req.Enabled,
+			})
+		}
+		if err := a.saveSnippetsLocked(); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		snips := make([]SnippetItem, len(a.snippets))
+		copy(snips, a.snippets)
+		en := a.settings.isSnippetsEnabled()
+		platformSyncSnippets(en, snips)
+
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":       true,
+			"id":       savedID,
+			"snippets": snips,
+		})
+	})
+
+	mux.HandleFunc("/api/snippets/", func(w http.ResponseWriter, r *http.Request) {
+		if !a.checkToken(r) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		id := strings.TrimPrefix(r.URL.Path, "/api/snippets/")
+		if !safeID(id) || r.Method != http.MethodDelete {
+			http.NotFound(w, r)
+			return
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		idx := -1
+		for i, s := range a.snippets {
+			if s.ID == id {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Сокращение не найдено"})
+			return
+		}
+		a.snippets = append(a.snippets[:idx], a.snippets[idx+1:]...)
+		_ = a.saveSnippetsLocked()
+		snips := make([]SnippetItem, len(a.snippets))
+		copy(snips, a.snippets)
+		platformSyncSnippets(a.settings.isSnippetsEnabled(), snips)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":       true,
+			"snippets": snips,
+		})
+	})
+
 	mux.HandleFunc("/api/settings", func(w http.ResponseWriter, r *http.Request) {
 		if !a.checkToken(r) {
 			http.Error(w, "forbidden", http.StatusForbidden)
@@ -579,16 +701,22 @@ func (a *App) routes() http.Handler {
 		if strings.TrimSpace(req.CodeLabel) == "" {
 			req.CodeLabel = "Код"
 		}
+		if req.SnippetsEnabled == nil {
+			req.SnippetsEnabled = boolPtr(true)
+		}
 
 		a.mu.Lock()
 		a.settings = req
 		err := a.saveSettingsLocked()
+		snips := make([]SnippetItem, len(a.snippets))
+		copy(snips, a.snippets)
 		a.mu.Unlock()
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
 		platformApplySettings(req)
+		platformSyncSnippets(req.isSnippetsEnabled(), snips)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "settings": req})
 	})
 
@@ -653,11 +781,16 @@ func (a *App) routes() http.Handler {
 		}
 		a.mu.RLock()
 		tpls := a.buildTemplateDTOsLocked()
+		snips := make([]SnippetItem, len(a.snippets))
+		copy(snips, a.snippets)
+		en := a.settings.isSnippetsEnabled()
 		a.mu.RUnlock()
+		platformSyncSnippets(en, snips)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":        true,
 			"imported":  count,
 			"templates": tpls,
+			"snippets":  snips,
 		})
 	})
 

@@ -511,6 +511,10 @@ func applyWindowThemeAndTopmost(theme string, alwaysOnTop bool) {
 	procSetWindowPos.Call(mainHwnd, z, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
 }
 
+func platformSyncSnippets(enabled bool, items []SnippetItem) {
+	updateSnippetHookCache(enabled, items)
+}
+
 func platformApplySettings(s AppSettings) {
 	_ = platformSetAutostart(s.Autostart)
 	applyWindowThemeAndTopmost(s.Theme, s.AlwaysOnTop)
@@ -758,6 +762,7 @@ func trayWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 
 func winEventProc(hHook uintptr, event uint32, hwnd uintptr, idObject, idChild int32, idEventThread, dwmsEventTime uint32) uintptr {
 	if event == eventSystemForeground && hwnd != 0 {
+		resetSnippetBuffer()
 		recordTargetWindow(hwnd)
 	}
 	return 0
@@ -803,6 +808,9 @@ func startTrayAndHotkeyThread() {
 		// Register global hotkey
 		registerActiveHotkey(hwnd)
 
+		// Install system-wide keyboard hook for text replacement (Автозамена)
+		installKeyboardHook()
+
 		// Watch foreground window changes (0% CPU, event-driven)
 		hookCb := syscall.NewCallback(winEventProc)
 		hHook, _, _ := procSetWinEventHook.Call(
@@ -815,6 +823,7 @@ func startTrayAndHotkeyThread() {
 			wineventOutOfContext|wineventSkipOwnProc,
 		)
 		defer func() {
+			uninstallKeyboardHook()
 			if hHook != 0 {
 				procUnhookWinEvent.Call(hHook)
 			}

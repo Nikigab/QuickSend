@@ -11,7 +11,7 @@
       "0409": {
         "identity": {
           "name": "QuickSend",
-          "version": "1.0.2.0"
+          "version": "1.1.0.0"
         },
         "description": "QuickSend — быстрая отправка шаблонов с фото и текстом",
         "minimum-os": "win7",
@@ -35,19 +35,19 @@
     "#1": {
       "0000": {
         "fixed": {
-          "file_version": "1.0.2.0",
-          "product_version": "1.0.2.0"
+          "file_version": "1.1.0.0",
+          "product_version": "1.1.0.0"
         },
         "info": {
           "0409": {
-            "Comments": "Быстрая отправка шаблонов (картинки, видео, файлы + подпись + код)",
+            "Comments": "Быстрая отправка шаблонов (картинки, видео, файлы + подпись + код) и автозамена текста",
             "CompanyName": "QuickSend",
-            "FileDescription": "QuickSend — быстрая отправка сообщений",
-            "FileVersion": "1.0.2",
+            "FileDescription": "QuickSend — быстрая отправка сообщений и автозамена",
+            "FileVersion": "1.1.0",
             "InternalName": "QuickSend",
             "OriginalFilename": "QuickSend.exe",
             "ProductName": "QuickSend",
-            "ProductVersion": "1.0.2"
+            "ProductVersion": "1.1.0"
           }
         }
       }

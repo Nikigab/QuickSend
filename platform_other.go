@@ -37,6 +37,8 @@ func platformOpenFolder(dir string) error {
 
 func platformApplySettings(s AppSettings) {}
 
+func platformSyncSnippets(enabled bool, items []SnippetItem) {}
+
 func platformGetTargetInfo() TargetWindowInfo {
 	return TargetWindowInfo{
 		PID:     99999,
