@@ -25,7 +25,7 @@ import (
 var embeddedWeb embed.FS
 
 const (
-	AppVersion = "1.2.0"
+	AppVersion = "1.2.1"
 	AppTitle   = "БыстраяОтправка — QuickSend"
 	GitHubRepo = "Nikigab/QuickSend"
 )
@@ -62,6 +62,7 @@ type UpdateCheckResult struct {
 	LatestVersion  string `json:"latestVersion"`
 	Available      bool   `json:"available"`
 	URL            string `json:"url"`
+	DownloadURL    string `json:"downloadUrl"`
 	Notes          string `json:"notes"`
 	Error          string `json:"error,omitempty"`
 }
@@ -808,6 +809,35 @@ func (a *App) routes() http.Handler {
 		writeJSON(w, http.StatusOK, checkGitHubUpdate())
 	})
 
+	mux.HandleFunc("/api/apply-update", func(w http.ResponseWriter, r *http.Request) {
+		if !a.checkToken(r) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		info := checkGitHubUpdate()
+		if info.Error != "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": info.Error})
+			return
+		}
+		if !info.Available || info.DownloadURL == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Новое обновление не найдено"})
+			return
+		}
+		if err := downloadAndApplySelfUpdate(info.DownloadURL); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		go func() {
+			time.Sleep(350 * time.Millisecond)
+			platformGracefulExit()
+		}()
+	})
+
 	mux.HandleFunc("/api/open-url", func(w http.ResponseWriter, r *http.Request) {
 		if !a.checkToken(r) {
 			http.Error(w, "forbidden", http.StatusForbidden)
@@ -1024,6 +1054,10 @@ func checkGitHubUpdate() UpdateCheckResult {
 		TagName string `json:"tag_name"`
 		HTMLURL string `json:"html_url"`
 		Body    string `json:"body"`
+		Assets  []struct {
+			Name               string `json:"name"`
+			BrowserDownloadURL string `json:"browser_download_url"`
+		} `json:"assets"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&payload); err != nil {
 		res.Error = "Не удалось разобрать ответ GitHub"
@@ -1035,9 +1069,80 @@ func checkGitHubUpdate() UpdateCheckResult {
 	if payload.HTMLURL != "" {
 		res.URL = payload.HTMLURL
 	}
+	for _, asset := range payload.Assets {
+		if strings.EqualFold(asset.Name, "QuickSend.exe") &&
+			strings.HasPrefix(asset.BrowserDownloadURL, "https://github.com/"+GitHubRepo+"/releases/download/") {
+			res.DownloadURL = asset.BrowserDownloadURL
+			break
+		}
+	}
 	res.Notes = payload.Body
 	res.Available = isNewerVersion(res.LatestVersion, AppVersion)
 	return res
+}
+
+func downloadAndApplySelfUpdate(downloadURL string) error {
+	if !strings.HasPrefix(downloadURL, "https://github.com/"+GitHubRepo+"/releases/download/") {
+		return fmt.Errorf("недоверенная ссылка обновления")
+	}
+	exePath, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("не удалось определить путь программы")
+	}
+	exePath, _ = filepath.Abs(exePath)
+
+	newPath := filepath.Join(filepath.Dir(exePath), "QuickSend.exe.new")
+	f, err := os.Create(newPath)
+	if err != nil {
+		newPath = filepath.Join(os.TempDir(), fmt.Sprintf("QuickSend_update_%d.exe", os.Getpid()))
+		f, err = os.Create(newPath)
+		if err != nil {
+			return fmt.Errorf("нет прав для сохранения обновления: %w", err)
+		}
+	}
+
+	client := &http.Client{Timeout: 2 * time.Minute}
+	req, err := http.NewRequest("GET", downloadURL, nil)
+	if err != nil {
+		f.Close()
+		_ = os.Remove(newPath)
+		return err
+	}
+	req.Header.Set("User-Agent", "QuickSend/"+AppVersion)
+
+	resp, err := client.Do(req)
+	if err != nil {
+		f.Close()
+		_ = os.Remove(newPath)
+		return fmt.Errorf("не удалось скачать обновление: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != 200 {
+		f.Close()
+		_ = os.Remove(newPath)
+		return fmt.Errorf("GitHub вернул код %d при скачивании", resp.StatusCode)
+	}
+
+	n, copyErr := io.Copy(f, io.LimitReader(resp.Body, 100<<20))
+	closeErr := f.Close()
+	if copyErr != nil || closeErr != nil || n < 1<<20 {
+		_ = os.Remove(newPath)
+		return fmt.Errorf("файл обновления скачался не полностью")
+	}
+
+	// Verify PE header ("MZ") before applying
+	hdr := make([]byte, 2)
+	if rf, err := os.Open(newPath); err == nil {
+		_, _ = rf.Read(hdr)
+		rf.Close()
+	}
+	if !platformVerifyUpdateBinary(hdr) {
+		_ = os.Remove(newPath)
+		return fmt.Errorf("скачанный файл повреждён или не является программой Windows")
+	}
+
+	return platformLaunchUpdaterScript(exePath, newPath)
 }
 
 func (a *App) startHTTPServer() (string, error) {

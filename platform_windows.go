@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -117,6 +118,7 @@ const (
 	wmTrayCallback = wmApp + 1
 	wmUpdateHotkey = wmApp + 10
 	wmBringToFront = wmApp + 77
+	wmGracefulExit = wmApp + 78
 
 	iconSmall      = 0
 	iconBig        = 1
@@ -285,6 +287,23 @@ func platformDataDir() string {
 	return filepath.Join(appData, "QuickSend")
 }
 
+func getProcessFullPath(pid uint32) string {
+	if pid == 0 {
+		return ""
+	}
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(h)
+	var buf [512]uint16
+	size := uint32(len(buf))
+	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &size); err != nil {
+		return ""
+	}
+	return windows.UTF16ToString(buf[:size])
+}
+
 func platformAcquireSingleInstance() bool {
 	name, _ := windows.UTF16PtrFromString("Local\\QuickSend_SingleInstance_v1")
 	h, _, err := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(name)))
@@ -292,10 +311,35 @@ func platformAcquireSingleInstance() bool {
 		return true
 	}
 	if err == windows.ERROR_ALREADY_EXISTS {
-		// Bring existing QuickSend window to front
 		titlePtr, _ := windows.UTF16PtrFromString(AppTitle)
 		hwnd, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(titlePtr)))
 		if hwnd != 0 {
+			oldPID := getWindowPID(hwnd)
+			oldPath := getProcessFullPath(oldPID)
+			curPath, _ := os.Executable()
+			curAbs, _ := filepath.Abs(curPath)
+			oldAbs, _ := filepath.Abs(oldPath)
+
+			// If user launched a DIFFERENT QuickSend.exe (e.g. freshly downloaded update),
+			// seamlessly close the old instance and take over without forcing manual exit!
+			if oldPID != 0 && oldPID != ownPID && oldAbs != "" && curAbs != "" && !strings.EqualFold(oldAbs, curAbs) {
+				_ = windows.CloseHandle(windows.Handle(h))
+				procPostMessageW.Call(hwnd, wmGracefulExit, 0, 0)
+				time.Sleep(350 * time.Millisecond)
+				if ph, oerr := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, oldPID); oerr == nil {
+					_ = windows.TerminateProcess(ph, 0)
+					_, _ = windows.WaitForSingleObject(ph, 1500)
+					_ = windows.CloseHandle(ph)
+				}
+				time.Sleep(150 * time.Millisecond)
+				h2, _, _ := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(name)))
+				if h2 != 0 {
+					singleMutex = windows.Handle(h2)
+				}
+				return true
+			}
+
+			// Same executable -> just bring running tray window to front
 			procShowWindow.Call(hwnd, swRestore)
 			procShowWindow.Call(hwnd, swShow)
 			procSetForegroundWindow.Call(hwnd)
@@ -305,6 +349,51 @@ func platformAcquireSingleInstance() bool {
 	}
 	singleMutex = windows.Handle(h)
 	return true
+}
+
+func platformVerifyUpdateBinary(hdr []byte) bool {
+	return len(hdr) >= 2 && hdr[0] == 'M' && hdr[1] == 'Z'
+}
+
+func platformLaunchUpdaterScript(exePath, newPath string) error {
+	batPath := filepath.Join(os.TempDir(), fmt.Sprintf("quicksend_update_%d.cmd", os.Getpid()))
+	script := fmt.Sprintf(
+		"@echo off\r\n"+
+			"chcp 65001 >nul\r\n"+
+			"setlocal\r\n"+
+			"set \"SRC=%s\"\r\n"+
+			"set \"DST=%s\"\r\n"+
+			"for /L %%%%i in (1,1,20) do (\r\n"+
+			"  timeout /t 1 /nobreak >nul\r\n"+
+			"  move /Y \"%%SRC%%\" \"%%DST%%\" >nul 2>&1\r\n"+
+			"  if not errorlevel 1 goto launched\r\n"+
+			")\r\n"+
+			":launched\r\n"+
+			"start \"\" \"%%DST%%\"\r\n"+
+			"(goto) 2>nul & del \"%%~f0\"\r\n",
+		newPath, exePath,
+	)
+	if err := os.WriteFile(batPath, []byte(script), 0o644); err != nil {
+		return fmt.Errorf("не удалось подготовить скрипт обновления: %w", err)
+	}
+	cmd := exec.Command("cmd.exe", "/C", batPath)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: 0x08000000, // CREATE_NO_WINDOW
+	}
+	return cmd.Start()
+}
+
+func platformGracefulExit() {
+	atomic.StoreInt32(&allowClose, 1)
+	uninstallKeyboardHook()
+	removeTrayIcon()
+	if mainHwnd != 0 {
+		procPostMessageW.Call(mainHwnd, wmClose, 0, 0)
+	}
+	if trayHwnd != 0 {
+		procPostMessageW.Call(trayHwnd, 0x0012 /* WM_QUIT */, 0, 0)
+	}
 }
 
 func platformOpenURL(u string) error {
@@ -649,6 +738,10 @@ func mainWndProcSubclass(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintp
 	}
 	if msg == wmBringToFront {
 		platformShowWindow()
+		return 0
+	}
+	if msg == wmGracefulExit {
+		platformGracefulExit()
 		return 0
 	}
 	ret, _, _ := procCallWindowProcW.Call(origMainWndProc, hwnd, uintptr(msg), wParam, lParam)
@@ -1343,6 +1436,10 @@ func platformRunUI(app *App, url string) {
 	activeHotkeyMu.Lock()
 	activeHotkey = initSettings.Hotkey
 	activeHotkeyMu.Unlock()
+
+	if initSettings.Autostart {
+		_ = platformSetAutostart(true)
+	}
 
 	loadAppIcons()
 	startTrayAndHotkeyThread()

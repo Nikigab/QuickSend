@@ -39,6 +39,16 @@ func platformApplySettings(s AppSettings) {}
 
 func platformSyncSnippets(enabled bool, items []SnippetItem) {}
 
+func platformVerifyUpdateBinary(hdr []byte) bool {
+	return len(hdr) >= 2 && hdr[0] == 'M' && hdr[1] == 'Z'
+}
+
+func platformLaunchUpdaterScript(exePath, newPath string) error {
+	return fmt.Errorf("автообновление доступно в Windows-версии")
+}
+
+func platformGracefulExit() {}
+
 func platformGetTargetInfo() TargetWindowInfo {
 	return TargetWindowInfo{
 		PID:     99999,

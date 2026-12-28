@@ -912,6 +912,22 @@
     opacity: 0.55;
   }
 
+  .update-strip {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 14px;
+    background: var(--surface-hover);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text);
+    flex-shrink: 0;
+  }
+  .update-strip.visible {
+    display: flex;
+  }
+
   .version-row {
     display: flex;
     align-items: center;
@@ -932,6 +948,15 @@
       <button class="tab-btn" data-tab="settings">Настройки</button>
     </div>
     <button class="icon-btn" id="themeToggleBtn" title="Переключить тему">☾</button>
+  </div>
+
+  <!-- Optional 1-click update strip (appears only when newer GitHub release exists) -->
+  <div class="update-strip" id="topUpdateStrip">
+    <span id="topUpdateText">Доступно обновление</span>
+    <div style="display:flex;gap:6px;">
+      <button class="btn btn-sm btn-primary" id="topUpdateApplyBtn" style="padding:4px 10px;font-size:11.5px;">Обновить</button>
+      <button class="icon-btn" id="topUpdateDismissBtn" style="width:24px;height:24px;font-size:13px;" title="Скрыть">×</button>
+    </div>
   </div>
 
   <!-- TAB 1: SEND -->
@@ -1256,7 +1281,7 @@
 const TOKEN = "__QS_TOKEN__";
 
 let state = {
-  version: "1.2.0",
+  version: "1.2.1",
   templates: [],
   snippets: [],
   settings: {
@@ -2109,22 +2134,70 @@ document.getElementById("setClearCode").addEventListener("change", e => persistS
 document.getElementById("setAutostart").addEventListener("change", e => persistSettings({ autostart: e.target.checked }));
 document.getElementById("setPasteOne").addEventListener("change", e => persistSettings({ pasteOneByOne: e.target.checked }));
 
+async function applySelfUpdate(btnEl, statusBannerId, fallbackUrl) {
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = "Обновляю...";
+  }
+  if (statusBannerId) {
+    showBanner(statusBannerId, "info", "Скачиваю обновление и перезапускаю программу...");
+  } else {
+    document.getElementById("topUpdateText").textContent = "Скачиваю обновление и перезапускаю...";
+  }
+  try {
+    await api("/api/apply-update", { method: "POST" });
+  } catch (e) {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.textContent = "Обновить";
+    }
+    if (statusBannerId) {
+      const el = document.getElementById(statusBannerId);
+      el.className = "banner visible err";
+      el.innerHTML = `<span>${escHtml(e.message)}</span>` + (fallbackUrl ? `<button class="btn btn-sm" id="dlFallbackBtn">GitHub</button>` : "");
+      if (fallbackUrl && document.getElementById("dlFallbackBtn")) {
+        document.getElementById("dlFallbackBtn").addEventListener("click", () => {
+          api("/api/open-url", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: fallbackUrl }) });
+        });
+      }
+    } else {
+      alert(e.message);
+    }
+  }
+}
+
+let latestUpdateInfo = null;
+
+document.getElementById("topUpdateDismissBtn").addEventListener("click", () => {
+  document.getElementById("topUpdateStrip").classList.remove("visible");
+});
+document.getElementById("topUpdateApplyBtn").addEventListener("click", () => {
+  const btn = document.getElementById("topUpdateApplyBtn");
+  applySelfUpdate(btn, null, latestUpdateInfo ? latestUpdateInfo.url : "");
+});
+
 document.getElementById("checkUpdateBtn").addEventListener("click", async () => {
   showBanner("updateBanner", "info", "Проверяю GitHub...");
   try {
     const u = await api("/api/check-update");
+    latestUpdateInfo = u;
     if (u.error) {
       showBanner("updateBanner", "err", u.error);
     } else if (u.available) {
       const el = document.getElementById("updateBanner");
       el.className = "banner visible ok";
-      el.innerHTML = `<span>Доступна v${escHtml(u.latestVersion)}</span><button class="btn btn-sm" id="dlUpdBtn">Скачать</button>`;
+      const canSelf = state.platform === "windows" && !!u.downloadUrl;
+      el.innerHTML = `<span>Доступна v${escHtml(u.latestVersion)}</span><button class="btn btn-sm" id="dlUpdBtn">${canSelf ? "Обновить сейчас" : "Скачать"}</button>`;
       document.getElementById("dlUpdBtn").addEventListener("click", () => {
-        api("/api/open-url", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url: u.url })
-        });
+        if (canSelf) {
+          applySelfUpdate(document.getElementById("dlUpdBtn"), "updateBanner", u.url);
+        } else {
+          api("/api/open-url", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url: u.url })
+          });
+        }
       });
     } else {
       showBanner("updateBanner", "ok", `У вас актуальная версия (v${u.currentVersion})`, 4000);
@@ -2133,6 +2206,18 @@ document.getElementById("checkUpdateBtn").addEventListener("click", async () => 
     showBanner("updateBanner", "err", e.message);
   }
 });
+
+// Silent optional background check 4s after launch (zero errors if offline)
+setTimeout(async () => {
+  try {
+    const u = await api("/api/check-update");
+    if (u && u.available && !u.error) {
+      latestUpdateInfo = u;
+      document.getElementById("topUpdateText").textContent = `Доступно обновление v${u.latestVersion}`;
+      document.getElementById("topUpdateStrip").classList.add("visible");
+    }
+  } catch (_) {}
+}, 4000);
 
 // Keyboard shortcuts
 document.addEventListener("keydown", e => {
