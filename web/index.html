@@ -907,7 +907,7 @@
         </div>
       </div>
       <button class="btn btn-primary" id="sendBtn">Отправить</button>
-      <div class="footer-hint" id="footerHint">Кликните в поле ввода чата → нажмите Alt+Q → Отправить (Ctrl+Enter)</div>
+      <div class="footer-hint" id="footerHint">Откройте чат в Telegram или MAX → нажмите Alt+Q → Отправить (Ctrl+Enter)</div>
     </div>
   </div>
 
@@ -1237,7 +1237,7 @@ function renderSendList() {
   const code = document.getElementById("codeInput").value;
   document.getElementById("codeLabelEl").textContent = state.settings.codeLabel || "Код";
   document.getElementById("footerHint").textContent =
-    "Кликните в поле ввода чата → " + (state.settings.hotkey || "Alt+Q") + " → Отправить (Ctrl+Enter)";
+    "Откройте чат в Telegram или MAX → " + (state.settings.hotkey || "Alt+Q") + " → Отправить (Ctrl+Enter)";
 
   if (!state.templates.length) {
     container.innerHTML = `

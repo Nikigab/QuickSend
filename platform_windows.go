@@ -1117,11 +1117,24 @@ func platformRunSend(
 		return 0, err
 	}
 
+	// Automatically focus the chat's message input box even if user didn't click inside it
+	ensureChatInputFocused(target.HWND, target, true)
+	if err := checkSafety(0); err != nil {
+		return 0, err
+	}
+
 	sent := 0
 	for i, step := range steps {
 		onProgress(i+1, step.Title)
 		if err := checkSafety(sent); err != nil {
 			return sent, err
+		}
+		if i > 0 {
+			// Verify input box still has focus before the next message (instant if already focused)
+			ensureChatInputFocused(target.HWND, target, false)
+			if err := checkSafety(sent); err != nil {
+				return sent, err
+			}
 		}
 
 		if len(step.Files) == 0 {
